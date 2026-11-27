@@ -202,6 +202,13 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
     if not settings.gemini_api_key:
         await message.answer(CONTENT_FLOW_TEXT[language]["failed"])
         return
+    if message.from_user and db is not None:
+        allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
+        if not allowed:
+            await message.answer(quota_reason)
+            return
+    else:
+        quota_bonus = False
     status = await message.answer(CONTENT_FLOW_TEXT[language]["working"])
     try:
         caption, hashtags = await asyncio.to_thread(
@@ -213,11 +220,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
             settings.gemini_model,
         )
         if message.from_user and db is not None:
-            allowed, reason, bonus = await can_use_ai(message.from_user.id)
-            if not allowed:
-                await status.edit_text(reason)
-                return
-            await record_ai_use(message.from_user.id, bonus)
+            await record_ai_use(message.from_user.id, quota_bonus)
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
         await status.edit_text(
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
@@ -312,6 +315,13 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
     if not settings.gemini_api_key:
         await message.answer(SEO_FLOW_TEXT[language]["failed"])
         return
+    if message.from_user and db is not None:
+        allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
+        if not allowed:
+            await message.answer(quota_reason)
+            return
+    else:
+        quota_bonus = False
     status = await message.answer(SEO_FLOW_TEXT[language]["working"])
     try:
         result = await asyncio.to_thread(
@@ -319,11 +329,7 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
             settings.gemini_api_key, settings.gemini_model,
         )
         if message.from_user and db is not None:
-            allowed, reason, bonus = await can_use_ai(message.from_user.id)
-            if not allowed:
-                await status.edit_text(reason)
-                return
-            await record_ai_use(message.from_user.id, bonus)
+            await record_ai_use(message.from_user.id, quota_bonus)
         await state.update_data(seo_result=result)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
@@ -525,6 +531,11 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         await state.clear()
         await message.answer(TEXTS[language]["analysis_missing_key"], reply_markup=main_menu(language))
         return
+    allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id) if message.from_user and db is not None else (True, "", False)
+    if not allowed:
+        await state.clear()
+        await message.answer(quota_reason)
+        return
 
     status = await message.answer(TEXTS[language]["analysis_processing"])
     temp_path = None
@@ -534,12 +545,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         await bot.download(file_id, destination=temp_path)
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         if message.from_user and db is not None:
-            allowed, reason, bonus = await can_use_ai(message.from_user.id)
-            if not allowed:
-                await status.edit_text(reason)
-                await state.clear()
-                return
-            await record_ai_use(message.from_user.id, bonus)
+            await record_ai_use(message.from_user.id, quota_bonus)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
         token = uuid.uuid4().hex
