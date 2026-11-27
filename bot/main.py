@@ -14,7 +14,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BufferedInputFile, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
 from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
@@ -202,6 +202,13 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
     if not settings.gemini_api_key:
         await message.answer(CONTENT_FLOW_TEXT[language]["failed"])
         return
+    if message.from_user and db is not None:
+        allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
+        if not allowed:
+            await message.answer(quota_reason)
+            return
+    else:
+        quota_bonus = False
     status = await message.answer(CONTENT_FLOW_TEXT[language]["working"])
     try:
         caption, hashtags = await asyncio.to_thread(
@@ -212,6 +219,8 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
             settings.gemini_api_key,
             settings.gemini_model,
         )
+        if message.from_user and db is not None:
+            await record_ai_use(message.from_user.id, quota_bonus)
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
         await status.edit_text(
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
@@ -306,12 +315,21 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
     if not settings.gemini_api_key:
         await message.answer(SEO_FLOW_TEXT[language]["failed"])
         return
+    if message.from_user and db is not None:
+        allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
+        if not allowed:
+            await message.answer(quota_reason)
+            return
+    else:
+        quota_bonus = False
     status = await message.answer(SEO_FLOW_TEXT[language]["working"])
     try:
         result = await asyncio.to_thread(
             generate_seo_content, topic, platform, output_language,
             settings.gemini_api_key, settings.gemini_model,
         )
+        if message.from_user and db is not None:
+            await record_ai_use(message.from_user.id, quota_bonus)
         await state.update_data(seo_result=result)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
@@ -388,6 +406,13 @@ async def start(message: Message, state: FSMContext) -> None:
         return
     user = message.from_user
     await db.upsert_user(user.id, user.username, user.first_name)
+    args = (message.text or "").split(maxsplit=1)
+    if len(args) == 2 and args[1].startswith("ref_") and args[1][4:].isdigit():
+        await db.add_referral(int(args[1][4:]), user.id)
+    await db.start_trial_if_new(user.id)
+    if await db.is_blocked(user.id):
+        await message.answer("⛔ Botdan foydalanish cheklangan.")
+        return
     await message.answer(TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
 
 
@@ -506,6 +531,11 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         await state.clear()
         await message.answer(TEXTS[language]["analysis_missing_key"], reply_markup=main_menu(language))
         return
+    allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id) if message.from_user and db is not None else (True, "", False)
+    if not allowed:
+        await state.clear()
+        await message.answer(quota_reason)
+        return
 
     status = await message.answer(TEXTS[language]["analysis_processing"])
     temp_path = None
@@ -514,6 +544,8 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
             temp_path = temp.name
         await bot.download(file_id, destination=temp_path)
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
+        if message.from_user and db is not None:
+            await record_ai_use(message.from_user.id, quota_bonus)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
         token = uuid.uuid4().hex
@@ -616,6 +648,224 @@ def settings_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📊 Usage stats", callback_data="settings:stats")],
         [InlineKeyboardButton(text="🕘 History", callback_data="settings:history")],
     ])
+
+
+
+
+PLAN_LIMITS = {"starter": 3, "creator": 10, "ultimate": 30}
+PLAN_CATALOG = {
+    "starter": {"stars": 89, "uzs": "8 999", "label": "Starter"},
+    "creator": {"stars": 199, "uzs": "19 999", "label": "Creator"},
+    "ultimate": {"stars": 359, "uzs": "35 999", "label": "Ultimate"},
+}
+
+
+async def get_ai_entitlement(user_id: int) -> tuple[str, int, int, int]:
+    if db is None:
+        return "free", 0, 1, 0
+    subscription = await db.get_active_subscription(user_id)
+    if subscription:
+        plan = str(subscription.get("plan", "free")).lower()
+        return plan, PLAN_LIMITS.get(plan, 1), 0, 0
+    trial = await db.get_trial_info(user_id)
+    trial_end = trial.get("trial_ends_at")
+    if trial_end:
+        from datetime import datetime, timezone
+        try:
+            expiry = datetime.fromisoformat(str(trial_end).replace("Z", "+00:00"))
+            if expiry > datetime.now(timezone.utc):
+                return "creator_trial", 10, 0, 0
+        except ValueError:
+            logger.warning("Invalid trial expiry for user %s", user_id)
+    return "free", 1, 0, 0
+
+
+async def can_use_ai(user_id: int) -> tuple[bool, str, bool]:
+    if db is None:
+        return False, "Database unavailable.", False
+    plan, limit, _, _ = await get_ai_entitlement(user_id)
+    usage = await db.get_usage(user_id)
+    used = int(usage.get("analyses_used", 0))
+    if used < limit:
+        return True, "", False
+    referrals = await db.get_referral_counts(user_id)
+    bonus_used = int(usage.get("bonus_credits_used", 0))
+    if referrals["qualified"] > bonus_used:
+        return True, "", True
+    return False, f"⛔ Bugungi AI limitingiz tugadi ({limit} ta). Qo‘shimcha imkoniyat uchun /subscribe yoki /referral buyrug‘idan foydalaning.", False
+
+
+async def record_ai_use(user_id: int, use_bonus: bool) -> None:
+    if db is None:
+        return
+    if use_bonus:
+        await db.record_bonus_use(user_id)
+    else:
+        await db.record_analysis(user_id)
+    inviter = await db.qualify_referral(user_id)
+    if inviter:
+        try:
+            await bot_send_referral_notice(inviter)
+        except Exception:
+            logger.exception("Could not notify referral inviter")
+
+
+async def bot_send_referral_notice(inviter_id: int) -> None:
+    # Uses the active polling bot instance assigned at startup.
+    if ACTIVE_BOT is not None:
+        await ACTIVE_BOT.send_message(inviter_id, "🎉 Taklif qilgan do‘stingiz birinchi AI amalini bajardi. Sizga +1 bonus AI imkoniyati berildi!")
+
+
+ACTIVE_BOT: Bot | None = None
+
+
+def subscription_keyboard() -> InlineKeyboardMarkup:
+    rows = []
+    for plan, info in PLAN_CATALOG.items():
+        rows.append([InlineKeyboardButton(
+            text=f"{info['label']} — {info['stars']} Stars / 30 kun",
+            callback_data=f"buy_plan:{plan}",
+        )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.message(Command("subscribe"))
+async def show_subscriptions(message: Message) -> None:
+    if db is None:
+        return
+    user_id = message.from_user.id
+    subscription = await db.get_active_subscription(user_id)
+    plan, limit, _, _ = await get_ai_entitlement(user_id)
+    text = (
+        "💎 OBUNALAR (30 kun)\\n"
+        "Starter — 8 999 so‘m / 89 Stars · 3 AI amal/kun\\n"
+        "Creator — 19 999 so‘m / 199 Stars · 10 AI amal/kun\\n"
+        "Ultimate — 35 999 so‘m / 359 Stars · 30 AI amal/kun\\n\\n"
+        f"Joriy reja: {plan} · Kunlik limit: {limit}\\n"
+        "To‘lov Telegram Stars orqali amalga oshiriladi."
+    )
+    if subscription:
+        text += f"\\nAmal qilish muddati: {str(subscription.get('expires_at', ''))[:10]}"
+    await message.answer(text, reply_markup=subscription_keyboard())
+
+
+@router.callback_query(F.data.startswith("buy_plan:"))
+async def create_subscription_invoice(callback: CallbackQuery, bot: Bot) -> None:
+    plan = (callback.data or "").split(":", 1)[1]
+    if plan not in PLAN_CATALOG:
+        await callback.answer("Noto‘g‘ri tarif.", show_alert=True)
+        return
+    info = PLAN_CATALOG[plan]
+    await callback.answer()
+    await bot.send_invoice(
+        chat_id=callback.from_user.id,
+        title=f"Content Maker — {info['label']}",
+        description=f"{info['label']} obunasi, 30 kun. Kunlik AI limiti: {PLAN_LIMITS[plan]}.",
+        payload=f"subscription:{plan}:{callback.from_user.id}",
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{info['label']} — 30 kun", amount=info["stars"])],
+    )
+
+
+@router.pre_checkout_query()
+async def confirm_stars_checkout(query: PreCheckoutQuery) -> None:
+    try:
+        parts = query.invoice_payload.split(":")
+        if len(parts) != 3 or parts[0] != "subscription" or parts[1] not in PLAN_CATALOG or int(parts[2]) != query.from_user.id:
+            await query.answer(ok=False, error_message="Invoice ma’lumotlari noto‘g‘ri.")
+            return
+        expected = PLAN_CATALOG[parts[1]]["stars"]
+        if query.currency != "XTR" or query.total_amount != expected:
+            await query.answer(ok=False, error_message="To‘lov summasi mos kelmaydi.")
+            return
+        await query.answer(ok=True)
+    except Exception:
+        logger.exception("Pre-checkout validation failed")
+        await query.answer(ok=False, error_message="To‘lovni tekshirib bo‘lmadi.")
+
+
+@router.message(F.successful_payment)
+async def receive_successful_payment(message: Message) -> None:
+    if db is None or message.from_user is None or message.successful_payment is None:
+        return
+    payment = message.successful_payment
+    try:
+        parts = payment.invoice_payload.split(":")
+        if len(parts) != 3 or parts[0] != "subscription" or int(parts[2]) != message.from_user.id:
+            logger.error("Invalid successful payment payload from %s", message.from_user.id)
+            return
+        plan = parts[1]
+        if plan not in PLAN_CATALOG or payment.currency != "XTR" or payment.total_amount != PLAN_CATALOG[plan]["stars"]:
+            logger.error("Successful payment amount/currency mismatch for %s", message.from_user.id)
+            return
+        is_new_payment = await db.save_star_payment(message.from_user.id, plan, payment.total_amount, payment.telegram_payment_charge_id)
+        if is_new_payment:
+            await db.activate_subscription(message.from_user.id, plan, 30)
+        await message.answer(f"✅ To‘lov qabul qilindi! {PLAN_CATALOG[plan]['label']} obunasi 30 kunga faollashtirildi.\\nKunlik AI limiti: {PLAN_LIMITS[plan]}.")
+    except Exception:
+        logger.exception("Could not activate paid subscription")
+        await message.answer("To‘lov qabul qilindi, lekin obunani faollashtirishda muammo bo‘ldi. /paysupport orqali murojaat qiling.")
+
+
+@router.message(Command("referral"))
+async def referral_info(message: Message, bot: Bot) -> None:
+    if db is None or message.from_user is None:
+        return
+    me = await bot.get_me()
+    counts = await db.get_referral_counts(message.from_user.id)
+    link = f"https://t.me/{me.username}?start=ref_{message.from_user.id}"
+    await message.answer(
+        f"👥 Referral tizimi\\nHavolangiz: {link}\\n"
+        f"Faol takliflar: {counts['qualified']} · Kutilmoqda: {counts['pending']}\\n"
+        "Do‘stingiz havola orqali kirib, birinchi AI amalini bajarsa, sizga +1 bonus AI imkoniyati beriladi."
+    )
+
+
+@router.message(Command("terms"))
+async def terms_command(message: Message) -> None:
+    await message.answer(
+        "📜 Foydalanish shartlari\\n"
+        "Obuna 30 kun amal qiladi. Raqamli xizmatlar Telegram Stars orqali to‘lanadi. "
+        "AI natijalari xatolarga ega bo‘lishi mumkin va ko‘rishlar/viral natijalarni kafolatlamaydi. "
+        "To‘lov yoki obuna bo‘yicha yordam: /paysupport. Maxfiy ma’lumotlar va akkaunt sessiyalarini botga yubormang."
+    )
+
+
+@router.message(Command("paysupport"))
+async def payment_support(message: Message, bot: Bot) -> None:
+    await message.answer("💳 To‘lov bo‘yicha murojaatingiz qabul qilindi. Administratorlar ko‘rib chiqadi.")
+    if message.from_user is None:
+        return
+    details = (message.text or "").partition(" ")[2].strip() or "To‘lov bo‘yicha yordam so‘radi."
+    for admin_id in settings.admin_ids:
+        try:
+            await bot.send_message(
+                admin_id,
+                f"💳 Paysupport murojaati\nUser ID: {message.from_user.id}\n"
+                f"Username: @{message.from_user.username or 'yo‘q'}\n"
+                f"Xabar: {details}",
+            )
+        except Exception:
+            logger.exception("Could not forward paysupport request to admin %s", admin_id)
+
+
+@router.message(Command("grant"))
+async def admin_grant_subscription(message: Message) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids or db is None:
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) not in {3, 4} or not parts[1].isdigit() or parts[2].lower() not in PLAN_CATALOG:
+        await message.answer("Foydalanish: /grant TELEGRAM_ID starter|creator|ultimate [kun]")
+        return
+    days = int(parts[3]) if len(parts) == 4 and parts[3].isdigit() else 30
+    if days < 1 or days > 365:
+        await message.answer("Kun 1–365 oralig‘ida bo‘lishi kerak.")
+        return
+    await db.grant_subscription(int(parts[1]), parts[2].lower(), days)
+    await message.answer("✅ Obuna berildi.")
+
 
 
 @router.message(Command("stats"))
@@ -821,8 +1071,10 @@ async def main() -> None:
         level=getattr(logging, settings.log_level, logging.INFO),
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
+    global ACTIVE_BOT
     db = Database(settings.supabase_url, settings.supabase_service_role_key)
     bot = Bot(token=settings.bot_token)
+    ACTIVE_BOT = bot
     dispatcher = Dispatcher(storage=MemoryStorage())
     dispatcher.include_router(router)
     logger.info("Content Maker bot is starting")
