@@ -65,6 +65,10 @@ class DownloaderStates(StatesGroup):
     waiting_for_url = State()
 
 
+class AdminGrantStates(StatesGroup):
+    waiting_for_user_id = State()
+
+
 TEXTS = {
     "uz": {
         "choose": "🎄 Content Maker’ning qishki mavsumiga xush kelibsiz!\n🌐 Tilni tanlang:",
@@ -1046,10 +1050,140 @@ async def admin_panel(message: Message) -> None:
         return
     try:
         users = await db.get_user_count()
-        await message.answer(f"🛠 Admin panel\n👥 Foydalanuvchilar: {users}\n\nBuyruqlar:\n/admin\n/block TELEGRAM_ID\n/unblock TELEGRAM_ID\n/broadcast XABAR")
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="➕ Obuna berish", callback_data="admin_grant:start")],
+            [InlineKeyboardButton(text="📊 Statistika", callback_data="admin_grant:stats")],
+        ])
+        await message.answer(
+            f"🛠 Admin panel\n👥 Foydalanuvchilar: {users}\n\nKerakli amalni tanlang:",
+            reply_markup=keyboard,
+        )
     except Exception:
         logger.exception("Admin panel failed")
         await message.answer("Admin statistikasi olinmadi.")
+
+
+def admin_grant_plan_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"{info['label']}", callback_data=f"admin_grant:plan:{plan}")]
+        for plan, info in PLAN_CATALOG.items()
+    ] + [[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="admin_grant:cancel")]])
+
+
+def admin_grant_days_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="7 kun", callback_data="admin_grant:days:7"),
+            InlineKeyboardButton(text="30 kun", callback_data="admin_grant:days:30"),
+        ],
+        [
+            InlineKeyboardButton(text="90 kun", callback_data="admin_grant:days:90"),
+            InlineKeyboardButton(text="180 kun", callback_data="admin_grant:days:180"),
+        ],
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="admin_grant:cancel")],
+    ])
+
+
+@router.callback_query(F.data.startswith("admin_grant:"))
+async def admin_grant_buttons(callback: CallbackQuery, state: FSMContext) -> None:
+    if callback.from_user.id not in settings.admin_ids:
+        await callback.answer("⛔ Ruxsat yo‘q.", show_alert=True)
+        return
+    if db is None:
+        await callback.answer("Database unavailable.", show_alert=True)
+        return
+    action = (callback.data or "").split(":")
+    if action[1] == "start":
+        await state.clear()
+        await state.set_state(AdminGrantStates.waiting_for_user_id)
+        if callback.message:
+            await callback.message.answer("Obuna beriladigan foydalanuvchining Telegram ID raqamini yuboring:")
+        await callback.answer()
+        return
+    if action[1] == "stats":
+        try:
+            users = await db.get_user_count()
+            if callback.message:
+                await callback.message.answer(f"📊 Bot statistikasi\n👥 Foydalanuvchilar: {users}")
+        except Exception:
+            logger.exception("Admin stats button failed")
+            await callback.answer("Statistika olinmadi.", show_alert=True)
+            return
+        await callback.answer()
+        return
+    if action[1] == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.answer("❌ Obuna berish bekor qilindi.")
+        await callback.answer()
+        return
+    if action[1] == "plan" and len(action) == 3:
+        plan = action[2].lower()
+        if plan not in PLAN_CATALOG:
+            await callback.answer("Noto‘g‘ri tarif.", show_alert=True)
+            return
+        data = await state.get_data()
+        target_id = data.get("admin_grant_user_id")
+        if not target_id:
+            await callback.answer("Avval foydalanuvchi ID sini kiriting.", show_alert=True)
+            return
+        await state.update_data(admin_grant_plan=plan)
+        if callback.message:
+            await callback.message.answer(
+                f"👤 User ID: {target_id}\n💎 Tarif: {PLAN_CATALOG[plan]['label']}\n\nObuna muddatini tanlang:",
+                reply_markup=admin_grant_days_keyboard(),
+            )
+        await callback.answer()
+        return
+    if action[1] == "days" and len(action) == 3:
+        try:
+            days = int(action[2])
+        except ValueError:
+            await callback.answer("Noto‘g‘ri muddat.", show_alert=True)
+            return
+        if days not in {7, 30, 90, 180}:
+            await callback.answer("Noto‘g‘ri muddat.", show_alert=True)
+            return
+        data = await state.get_data()
+        target_id = data.get("admin_grant_user_id")
+        plan = data.get("admin_grant_plan")
+        if not target_id or plan not in PLAN_CATALOG:
+            await callback.answer("Jarayon muddati tugagan. Qaytadan boshlang.", show_alert=True)
+            await state.clear()
+            return
+        try:
+            await db.grant_subscription(int(target_id), str(plan), days)
+            await state.clear()
+            if callback.message:
+                await callback.message.answer(
+                    f"✅ Obuna berildi!\n👤 User ID: {target_id}\n"
+                    f"💎 Tarif: {PLAN_CATALOG[plan]['label']}\n📅 Muddat: {days} kun"
+                )
+        except Exception:
+            logger.exception("Admin grant button failed")
+            await callback.answer("Obuna berishda xatolik yuz berdi.", show_alert=True)
+            return
+        await callback.answer("Muvaffaqiyatli!")
+        return
+    await callback.answer("Noma’lum amal.", show_alert=True)
+
+
+@router.message(AdminGrantStates.waiting_for_user_id, F.text)
+async def admin_grant_receive_user_id(message: Message, state: FSMContext) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids:
+        await state.clear()
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    raw_id = (message.text or "").strip()
+    if not raw_id.isdigit() or int(raw_id) <= 0:
+        await message.answer("Telegram ID faqat musbat raqam bo‘lishi kerak. Qayta yuboring yoki bekor qiling.")
+        return
+    await state.update_data(admin_grant_user_id=int(raw_id))
+    await state.set_state(None)
+    await message.answer(
+        f"👤 Foydalanuvchi ID: {raw_id}\nEndi tarifni tanlang:",
+        reply_markup=admin_grant_plan_keyboard(),
+    )
 
 
 @router.message(Command("block"))
