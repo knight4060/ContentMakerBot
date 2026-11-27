@@ -742,7 +742,28 @@ def subscription_keyboard() -> InlineKeyboardMarkup:
             text=f"{info['label']} — {info['stars']} Stars / 30 kun",
             callback_data=f"buy_plan:{plan}",
         )])
+    rows.append([
+        InlineKeyboardButton(text="📜 Shartlar", callback_data="open:terms"),
+        InlineKeyboardButton(text="💬 To‘lov yordami", callback_data="open:paysupport"),
+    ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("open:"))
+async def open_bot_section(callback: CallbackQuery, bot: Bot) -> None:
+    section = (callback.data or "").split(":", 1)[1]
+    if section == "plans" and callback.message:
+        await show_subscriptions(callback.message)
+    elif section == "terms" and callback.message:
+        await callback.message.answer(
+            "📜 FOYDALANISH SHARTLARI\n\n"
+            "Obuna 30 kun amal qiladi. Raqamli xizmatlar Telegram Stars orqali to‘lanadi. "
+            "AI natijalari xatolarga ega bo‘lishi mumkin; ko‘rishlar soni kafolatlanmaydi. "
+            "To‘lov yordami uchun quyidagi tugmadan foydalaning."
+        )
+    elif section == "paysupport" and callback.message:
+        await callback.message.answer("💬 To‘lov muammosini yuborish uchun xabaringizni yozing va /paysupport buyrug‘idan foydalaning.")
+    await callback.answer()
 
 
 @router.message(Command("subscribe"))
