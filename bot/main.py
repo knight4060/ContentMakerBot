@@ -17,7 +17,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BufferedInputFile, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.exceptions import TelegramBadRequest
 
-from bot.ai_video import analyze_video\nfrom bot.ai_content import generate_caption_and_hashtags
+from bot.ai_video import analyze_video
+from bot.ai_content import generate_caption_and_hashtags
 from bot.tts import synthesize_speech
 from bot.config import settings
 from bot.database import Database
@@ -48,6 +49,10 @@ def audio_button(token: str, language: str) -> InlineKeyboardMarkup:
 
 class AnalysisStates(StatesGroup):
     waiting_for_video = State()
+
+
+class HashtagStates(StatesGroup):
+    waiting_for_topic = State()
 
 
 TEXTS = {
@@ -122,7 +127,7 @@ CONTENT_FLOW_TEXT = {
         "send_topic": "✍️ Video mavzusini yoki qisqacha mazmunini yuboring.",
         "working": "⏳ Caption va hashtaglar tayyorlanmoqda...",
         "failed": "❌ Kontent yaratilmadi. Qayta urinib ko‘ring.",
-        "result": "📝 Caption\\n{caption}\\n\\n#️⃣ Hashtaglar\\n{hashtags}",
+        "result": "📝 Caption\n{caption}\n\n#️⃣ Hashtaglar\n{hashtags}",
         "copy_caption": "📋 Caption nusxalash",
         "copy_tags": "📋 Hashtaglarni nusxalash",
         "again": "🔄 Qayta yaratish",
@@ -133,7 +138,7 @@ CONTENT_FLOW_TEXT = {
         "send_topic": "✍️ Send the video topic or a short summary.",
         "working": "⏳ Creating your caption and hashtags...",
         "failed": "❌ Could not generate the content. Please try again.",
-        "result": "📝 Caption\\n{caption}\\n\\n#️⃣ Hashtags\\n{hashtags}",
+        "result": "📝 Caption\n{caption}\n\n#️⃣ Hashtags\n{hashtags}",
         "copy_caption": "📋 Copy caption",
         "copy_tags": "📋 Copy hashtags",
         "again": "🔄 Regenerate",
@@ -144,7 +149,7 @@ CONTENT_FLOW_TEXT = {
         "send_topic": "✍️ Отправьте тему видео или краткое описание.",
         "working": "⏳ Создаю описание и хэштеги...",
         "failed": "❌ Не удалось создать текст. Попробуйте ещё раз.",
-        "result": "📝 Описание\\n{caption}\\n\\n#️⃣ Хэштеги\\n{hashtags}",
+        "result": "📝 Описание\n{caption}\n\n#️⃣ Хэштеги\n{hashtags}",
         "copy_caption": "📋 Копировать описание",
         "copy_tags": "📋 Копировать хэштеги",
         "again": "🔄 Создать ещё раз",
@@ -256,7 +261,9 @@ async def regenerate_content(callback: CallbackQuery, state: FSMContext) -> None
         language = await get_language(callback.from_user.id)
         await generate_and_send_content(callback.message, state, language)
 
-\nasync def get_language(user_id: int) -> str:
+
+
+async def get_language(user_id: int) -> str:
     if db is None:
         return "uz"
     try:
