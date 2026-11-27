@@ -181,7 +181,11 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
             temp_path = temp.name
         await bot.download(file_id, destination=temp_path)
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model)
-        await status.edit_text(f"{TEXTS[language]['analysis_done']}\n\n{report}")
+        full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
+        chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
+        await status.edit_text(chunks[0])
+        for chunk in chunks[1:]:
+            await message.answer(chunk)
         await state.clear()
     except Exception:
         logger.exception("Gemini video analysis failed")
