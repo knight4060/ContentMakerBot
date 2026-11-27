@@ -6,11 +6,13 @@ import ipaddress
 import os
 import shutil
 import logging
+import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 import yt_dlp
+import imageio_ffmpeg
 
 ALLOWED_HOSTS = {
     "youtube.com", "youtu.be", "instagram.com", "tiktok.com",
@@ -80,12 +82,8 @@ def download_video(url: str, quality: str = "1080", max_bytes: int = MAX_DOWNLOA
         raise ValueError("Noto‘g‘ri sifat tanlandi.")
     temp_dir = tempfile.mkdtemp(prefix="contentmaker_download_")
     cookie_path = None
-    has_ffmpeg = shutil.which("ffmpeg") is not None
-    if has_ffmpeg:
-        fmt = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" if quality == "1080" else "bestvideo+bestaudio/best"
-    else:
-        # Without ffmpeg, select a pre-muxed format so post-processing is not required.
-        fmt = "best[height<=1080]/best" if quality == "1080" else "best"
+    # Select a pre-muxed source; convert to MP4 below using bundled imageio-ffmpeg.
+    fmt = "best[height<=1080]/best" if quality == "1080" else "best"
     options = {
         "format": fmt,
         "outtmpl": os.path.join(temp_dir, "%(title).80s-%(id)s.%(ext)s"),
@@ -115,6 +113,29 @@ def download_video(url: str, quality: str = "1080", max_bytes: int = MAX_DOWNLOA
             result = max(files, key=lambda p: p.stat().st_size)
             if result.stat().st_size > max_bytes:
                 raise ValueError("Video 49 MB limitidan oshdi.")
+
+            # Always return an MP4 container to Telegram.
+            if result.suffix.lower() != ".mp4":
+                mp4_path = result.with_suffix(".mp4")
+                ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+                command = [
+                    ffmpeg_exe, "-y", "-i", str(result),
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-movflags", "+faststart", str(mp4_path),
+                ]
+                converted = subprocess.run(
+                    command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, timeout=240, check=False,
+                )
+                if converted.returncode != 0 or not mp4_path.is_file():
+                    logger.error("MP4 conversion failed: %s", converted.stderr[-4000:])
+                    raise RuntimeError("Videoni MP4 formatiga aylantirib bo‘lmadi.")
+                result.unlink(missing_ok=True)
+                result = mp4_path
+
+            if result.stat().st_size > max_bytes:
+                raise ValueError("MP4 video 49 MB limitidan oshdi.")
             return str(result)
     except Exception as exc:
         logger.exception("yt-dlp download failed: %s", exc)
