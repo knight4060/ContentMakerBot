@@ -253,16 +253,20 @@ class Database:
         )
         return len(response.data or [])
 
-    async def grant_subscription(self, telegram_id: int, plan: str, days: int = 30) -> None:
+    async def grant_subscription(
+        self, telegram_id: int, plan: str, days: int = 30,
+        granted_by_admin: int | None = None,
+    ) -> None:
         from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc)
+        payload = {
+            "telegram_id": telegram_id, "plan": plan, "status": "active",
+            "starts_at": now.isoformat(),
+            "expires_at": (now + timedelta(days=days)).isoformat(),
+            "granted_by_admin": granted_by_admin,
+        }
         await asyncio.to_thread(
-            lambda: self._client.table("subscriptions").insert({
-                "telegram_id": telegram_id, "plan": plan, "status": "active",
-                "starts_at": now.isoformat(),
-                "expires_at": (now + timedelta(days=days)).isoformat(),
-                "granted_by_admin": True,
-            }).execute()
+            lambda: self._client.table("subscriptions").insert(payload).execute()
         )
 
 
