@@ -1368,6 +1368,9 @@ async def admin_receive_sponsor_channel(message: Message, state: FSMContext, bot
         return
     try:
         chat = await bot.get_chat(raw)
+        if getattr(chat, "type", None) != "channel":
+            await message.answer("Faqat Telegram kanalini qo‘shish mumkin, guruh yoki bot emas.")
+            return
         username = getattr(chat, "username", None)
         if not username:
             await message.answer("Bu kanalning ochiq username'i yo‘q. Iltimos, ommaviy kanal yuboring.")
