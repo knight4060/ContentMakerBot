@@ -212,6 +212,12 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
             settings.gemini_api_key,
             settings.gemini_model,
         )
+        if message.from_user and db is not None:
+            allowed, reason, bonus = await can_use_ai(message.from_user.id)
+            if not allowed:
+                await status.edit_text(reason)
+                return
+            await record_ai_use(message.from_user.id, bonus)
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
         await status.edit_text(
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
@@ -312,6 +318,12 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
             generate_seo_content, topic, platform, output_language,
             settings.gemini_api_key, settings.gemini_model,
         )
+        if message.from_user and db is not None:
+            allowed, reason, bonus = await can_use_ai(message.from_user.id)
+            if not allowed:
+                await status.edit_text(reason)
+                return
+            await record_ai_use(message.from_user.id, bonus)
         await state.update_data(seo_result=result)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
@@ -521,6 +533,13 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
             temp_path = temp.name
         await bot.download(file_id, destination=temp_path)
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
+        if message.from_user and db is not None:
+            allowed, reason, bonus = await can_use_ai(message.from_user.id)
+            if not allowed:
+                await status.edit_text(reason)
+                await state.clear()
+                return
+            await record_ai_use(message.from_user.id, bonus)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
         token = uuid.uuid4().hex
