@@ -267,7 +267,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
             except Exception:
                 logger.exception("Could not save generated content history")
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
-        await status.edit_text(
+        await edit_or_send(status, 
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
             parse_mode="HTML",
             reply_markup=content_result_keyboard(caption, hashtags, language),
@@ -275,7 +275,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
         await state.set_state(None)
     except Exception:
         logger.exception("Content generation failed")
-        await status.edit_text(CONTENT_FLOW_TEXT[language]["failed"])
+        await edit_or_send(status, CONTENT_FLOW_TEXT[language]["failed"])
 
 
 @router.callback_query(F.data.startswith("content_platform:"))
@@ -383,11 +383,11 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
         ]])
-        await status.edit_text(html.escape(result), parse_mode="HTML", reply_markup=keyboard)
+        await edit_or_send(status, html.escape(result), parse_mode="HTML", reply_markup=keyboard)
         await state.set_state(None)
     except Exception:
         logger.exception("SEO generation failed")
-        await status.edit_text(SEO_FLOW_TEXT[language]["failed"])
+        await edit_or_send(status, SEO_FLOW_TEXT[language]["failed"])
 
 
 @router.callback_query(F.data.startswith("seo_platform:"))
@@ -598,10 +598,10 @@ async def process_video_download(callback: CallbackQuery, state: FSMContext, bot
         await bot.send_video(chat_id=callback.from_user.id, video=FSInputFile(file_path), supports_streaming=True, caption="📥 Content Maker orqali yuklandi")
         await status.delete()
     except ValueError as exc:
-        await status.edit_text(f"⚠️ {html.escape(str(exc))}", parse_mode="HTML")
+        await edit_or_send(status, f"⚠️ {html.escape(str(exc))}", parse_mode="HTML")
     except Exception:
         logger.exception("Video link download failed")
-        await status.edit_text("❌ Video yuklanmadi. Havola ochiq ekanini tekshiring yoki boshqa havola yuboring." if language == "uz" else "❌ Download failed. Check that the link is public, or try another link." if language == "en" else "❌ Не удалось скачать видео. Проверьте публичный доступ к ссылке.")
+        await edit_or_send(status, "❌ Video yuklanmadi. Havola ochiq ekanini tekshiring yoki boshqa havola yuboring." if language == "uz" else "❌ Download failed. Check that the link is public, or try another link." if language == "en" else "❌ Не удалось скачать видео. Проверьте публичный доступ к ссылке.")
     finally:
         if file_path:
             await asyncio.to_thread(cleanup_download, file_path)
@@ -680,7 +680,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         }
         if len(REPORT_AUDIO_CACHE) > 2000:
             REPORT_AUDIO_CACHE.pop(next(iter(REPORT_AUDIO_CACHE)), None)
-        await status.edit_text(
+        await edit_or_send(status, 
             format_report_for_telegram(chunks[0]),
             parse_mode="HTML",
             reply_markup=audio_button(token, language),
@@ -690,7 +690,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         await state.clear()
     except Exception:
         logger.exception("Gemini video analysis failed")
-        await status.edit_text(TEXTS[language]["analysis_failed"])
+        await edit_or_send(status, TEXTS[language]["analysis_failed"])
     finally:
         if temp_path and os.path.exists(temp_path):
             os.unlink(temp_path)
@@ -748,7 +748,7 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
     except Exception:
         logger.exception("Gemini TTS generation failed")
         if status:
-            await status.edit_text("❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
+            await edit_or_send(status, "❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
         else:
             await bot.send_message(chat_id, "❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
     finally:
