@@ -273,3 +273,29 @@ class Database:
             .eq("telegram_id", telegram_id).execute()
         )
         return sum(int(row.get("bonus_credits_used", 0)) for row in (response.data or []))
+
+    async def save_ai_analysis(
+        self,
+        telegram_id: int,
+        source_type: str,
+        source_platform: str,
+        output_language: str,
+        result: str,
+        source_url: str | None = None,
+        score: int | None = None,
+    ) -> None:
+        from datetime import datetime, timezone
+        payload = {
+            "telegram_id": telegram_id,
+            "source_type": source_type,
+            "source_platform": source_platform,
+            "source_url": source_url,
+            "output_language": output_language,
+            "analysis_result": result,
+            "score": score,
+            "status": "completed",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await asyncio.to_thread(
+            lambda: self._client.table("ai_analyses").insert(payload).execute()
+        )
