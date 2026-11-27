@@ -246,6 +246,13 @@ class Database:
             "pending": sum(1 for row in rows if row.get("status") == "pending"),
         }
 
+    async def cancel_active_subscriptions(self, telegram_id: int) -> int:
+        response = await asyncio.to_thread(
+            lambda: self._client.table("subscriptions").update({"status": "cancelled"})
+            .eq("telegram_id", telegram_id).eq("status", "active").execute()
+        )
+        return len(response.data or [])
+
     async def grant_subscription(self, telegram_id: int, plan: str, days: int = 30) -> None:
         from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc)
