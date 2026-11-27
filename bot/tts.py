@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import os
+import subprocess
+import tempfile
+
+import imageio_ffmpeg
 
 from google import genai
 from google.genai import types
@@ -48,11 +53,15 @@ def synthesize_speech(text: str, language: str, api_key: str) -> bytes:
     try:
         response = client.models.generate_content(
             model=TTS_MODEL,
-            contents=(
-                _LANGUAGE_INSTRUCTIONS.get(language, _LANGUAGE_INSTRUCTIONS['uz'])
-                + "\nRead the following report faithfully. Do not summarize or add commentary.\n\n"
-                + spoken_text
-            ),
+            contents=[types.Content(
+                role="user",
+                parts=[types.Part(
+                    text=spoken_text,
+                    speech_metadata=types.SpeechMetadata(
+                        style=_LANGUAGE_INSTRUCTIONS.get(language, _LANGUAGE_INSTRUCTIONS['uz'])
+                    ),
+                )],
+            )],
             config=types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
                 speech_config=types.SpeechConfig(
@@ -64,9 +73,26 @@ def synthesize_speech(text: str, language: str, api_key: str) -> bytes:
                 ),
             ),
         )
+        wav_data = None
         for part in response.parts or []:
             if part.inline_data and part.inline_data.data:
-                return bytes(part.inline_data.data)
-        raise RuntimeError("Gemini TTS returned no audio data.")
+                wav_data = bytes(part.inline_data.data)
+                break
+        if not wav_data:
+            raise RuntimeError("Gemini TTS returned no audio data.")
+        with tempfile.TemporaryDirectory(prefix='contentmaker_tts_') as temp_dir:
+            wav_path = os.path.join(temp_dir, 'report.wav')
+            mp3_path = os.path.join(temp_dir, 'report.mp3')
+            with open(wav_path, 'wb') as wav_file:
+                wav_file.write(wav_data)
+            subprocess.run(
+                [imageio_ffmpeg.get_ffmpeg_exe(), '-y', '-i', wav_path, '-vn', '-codec:a', 'libmp3lame', '-b:a', '96k', mp3_path],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=90,
+            )
+            with open(mp3_path, 'rb') as mp3_file:
+                return mp3_file.read()
     finally:
         client.close()
