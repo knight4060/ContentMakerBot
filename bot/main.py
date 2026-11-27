@@ -607,6 +607,171 @@ async def reject_non_video(message: Message) -> None:
     await message.answer(TEXTS[language]["analysis_format"])
 
 
+
+def settings_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Til / Language", callback_data="settings:language")],
+        [InlineKeyboardButton(text="📱 Default platform", callback_data="settings:platform")],
+        [InlineKeyboardButton(text="🔔 Notifications", callback_data="settings:notifications")],
+        [InlineKeyboardButton(text="📊 Usage stats", callback_data="settings:stats")],
+        [InlineKeyboardButton(text="🕘 History", callback_data="settings:history")],
+    ])
+
+
+@router.message(Command("stats"))
+async def user_stats(message: Message) -> None:
+    if db is None or message.from_user is None:
+        return
+    language = await get_language(message.from_user.id)
+    try:
+        usage = await db.get_usage(message.from_user.id)
+        settings_row = await db.get_user_settings(message.from_user.id)
+        analyses = int(usage.get("analyses_used", 0))
+        bonus = int(usage.get("bonus_credits_used", 0))
+        platform = settings_row.get("default_platform") or "Instagram"
+        await message.answer(f"📊 Bugungi statistika\nAI tahlillar: {analyses}\nBonus kreditlar: {bonus}\nStandart platforma: {platform}", reply_markup=main_menu(language))
+    except Exception:
+        logger.exception("Could not load user stats")
+        await message.answer(TEXTS[language]["error"])
+
+
+@router.message(Command("history"))
+async def user_history(message: Message) -> None:
+    if db is None or message.from_user is None:
+        return
+    language = await get_language(message.from_user.id)
+    try:
+        rows = await db.get_recent_analyses(message.from_user.id, 5)
+        if not rows:
+            await message.answer("🕘 Hozircha tarix bo‘sh.")
+            return
+        lines = ["🕘 So‘nggi AI tahlillar:"]
+        for row in rows:
+            date = str(row.get("created_at", ""))[:16].replace("T", " ")
+            platform = row.get("source_platform") or "video"
+            score = row.get("score")
+            score_text = f" · {score}/100" if score is not None else ""
+            lines.append(f"• {date} · {platform}{score_text}")
+        await message.answer("\n".join(lines))
+    except Exception:
+        logger.exception("Could not load history")
+        await message.answer(TEXTS[language]["error"])
+
+
+@router.message(Command("admin"))
+async def admin_panel(message: Message) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids:
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    if db is None:
+        await message.answer("Database unavailable.")
+        return
+    try:
+        users = await db.get_user_count()
+        await message.answer(f"🛠 Admin panel\n👥 Foydalanuvchilar: {users}\n\nBuyruqlar:\n/admin\n/block TELEGRAM_ID\n/unblock TELEGRAM_ID\n/broadcast XABAR")
+    except Exception:
+        logger.exception("Admin panel failed")
+        await message.answer("Admin statistikasi olinmadi.")
+
+
+@router.message(Command("block"))
+async def admin_block_user(message: Message) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids or db is None:
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /block TELEGRAM_ID")
+        return
+    await db.set_blocked(int(parts[1]), True)
+    await message.answer("Foydalanuvchi bloklandi.")
+
+
+@router.message(Command("unblock"))
+async def admin_unblock_user(message: Message) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids or db is None:
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /unblock TELEGRAM_ID")
+        return
+    await db.set_blocked(int(parts[1]), False)
+    await message.answer("Foydalanuvchi blokdan chiqarildi.")
+
+
+@router.message(Command("broadcast"))
+async def admin_broadcast(message: Message, bot: Bot) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids or db is None:
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    announcement = (message.text or "").partition(" ")[2].strip()
+    if not announcement:
+        await message.answer("Foydalanish: /broadcast XABAR")
+        return
+    user_ids = await db.get_all_user_ids()
+    sent = failed = 0
+    for user_id in user_ids:
+        try:
+            await bot.send_message(user_id, announcement)
+            sent += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.04)
+    await message.answer(f"📣 Yuborildi: {sent}\nXatolik: {failed}")
+
+
+@router.callback_query(F.data.startswith("settings:"))
+async def settings_actions(callback: CallbackQuery) -> None:
+    if db is None or callback.message is None:
+        await callback.answer()
+        return
+    action = (callback.data or "").split(":", 1)[1]
+    user_id = callback.from_user.id
+    try:
+        if action == "language":
+            language = await get_language(user_id)
+            await callback.message.answer(TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+        elif action == "platform":
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Instagram", callback_data="set_platform:instagram")],
+                [InlineKeyboardButton(text="YouTube", callback_data="set_platform:youtube")],
+                [InlineKeyboardButton(text="TikTok", callback_data="set_platform:tiktok")],
+                [InlineKeyboardButton(text="Pinterest", callback_data="set_platform:pinterest")],
+            ])
+            await callback.message.answer("Standart platformani tanlang:", reply_markup=keyboard)
+        elif action == "notifications":
+            current = await db.get_user_settings(user_id)
+            enabled = not bool(current.get("notifications_enabled", True))
+            await db.update_user_settings(user_id, notifications_enabled=enabled)
+            await callback.message.answer("🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
+        elif action == "stats":
+            usage = await db.get_usage(user_id)
+            await callback.message.answer(f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
+        elif action == "history":
+            rows = await db.get_recent_analyses(user_id, 5)
+            await callback.message.answer("\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
+        await callback.answer()
+    except Exception:
+        logger.exception("Settings action failed")
+        await callback.answer("Xatolik yuz berdi", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("set_platform:"))
+async def set_default_platform(callback: CallbackQuery) -> None:
+    if db is None:
+        await callback.answer("Database unavailable", show_alert=True)
+        return
+    platform = (callback.data or "").split(":", 1)[1]
+    if platform not in {"instagram", "youtube", "tiktok", "pinterest"}:
+        await callback.answer("Invalid platform", show_alert=True)
+        return
+    await db.update_user_settings(callback.from_user.id, default_platform=platform)
+    await callback.answer("Saqlandi")
+    if callback.message:
+        await callback.message.answer(f"✅ Standart platforma: {platform}")
+
+
 @router.message(F.text)
 async def menu_router(message: Message, state: FSMContext) -> None:
     if db is None or message.from_user is None or message.text is None:
@@ -633,6 +798,9 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
         await message.answer(TEXTS[language]["analysis"], reply_markup=main_menu(language))
+        return
+    if action == "settings":
+        await message.answer("⚙️ Sozlamalar:", reply_markup=settings_keyboard())
         return
     await message.answer(TEXTS[language][action], reply_markup=main_menu(language))
 
