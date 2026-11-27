@@ -12,9 +12,9 @@ LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[[
 ]])
 
 MENU_LABELS = {
-    "uz": ["📥 Video yuklash", "🎬 AI video tahlili", "🏷️ Hashtag + Description", "🔎 SEO", "⚙️ Sozlamalar", "❓ Yordam"],
-    "en": ["📥 Download video", "🎬 AI video analysis", "🏷️ Hashtag + Description", "🔎 SEO", "⚙️ Settings", "❓ Help"],
-    "ru": ["📥 Скачать видео", "🎬 AI-анализ видео", "🏷️ Хэштеги + описание", "🔎 SEO", "⚙️ Настройки", "❓ Помощь"],
+    "uz": ["🎁 Video yuklash", "🎬 AI video tahlili", "❄️ Hashtag + Description", "✨ SEO", "⚙️ Sozlamalar", "🧤 Yordam"],
+    "en": ["🎁 Download video", "🎬 AI video analysis", "❄️ Hashtag + Description", "✨ SEO", "⚙️ Settings", "🧤 Help"],
+    "ru": ["🎁 Скачать видео", "🎬 AI-анализ видео", "❄️ Хэштеги + описание", "✨ SEO", "⚙️ Настройки", "🧤 Помощь"],
 }
 
 
@@ -28,8 +28,8 @@ def main_menu(language: str) -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder={
-            "uz": "👇 Kerakli bo‘limni tanlang",
-            "en": "👇 Choose an option",
-            "ru": "👇 Выберите раздел",
+            "uz": "🎄 Bayramona kontent uchun bo‘limni tanlang",
+            "en": "🎄 Choose your festive content tool",
+            "ru": "🎄 Выберите праздничный раздел",
         }.get(language, "👇 Kerakli bo‘limni tanlang"),
     )
