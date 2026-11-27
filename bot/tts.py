@@ -49,7 +49,10 @@ def synthesize_speech(text: str, language: str, api_key: str) -> bytes:
     if len(spoken_text) > 12000:
         raise ValueError("The report is too long to narrate in one audio request.")
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(api_version="v1beta"),
+    )
     try:
         response = client.models.generate_content(
             model=TTS_MODEL,
