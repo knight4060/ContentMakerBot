@@ -286,7 +286,11 @@ def seo_platform_keyboard() -> InlineKeyboardMarkup:
 
 
 def seo_language_keyboard() -> InlineKeyboardMarkup:
-    return content_language_keyboard()
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="seo_language:uz"),
+        InlineKeyboardButton(text="🇬🇧 English", callback_data="seo_language:en"),
+        InlineKeyboardButton(text="🇷🇺 Русский", callback_data="seo_language:ru"),
+    ]])
 
 
 async def generate_and_send_seo(message: Message, state: FSMContext, language: str) -> None:
