@@ -37,12 +37,67 @@ PROMPTS = {
 }
 
 
+def _is_temporary_model_error(error: Exception) -> bool:
+    """Return True only for transient Gemini/API availability or quota errors."""
+    code = getattr(error, "code", None)
+    if code is None:
+        code = getattr(error, "status_code", None)
+    try:
+        if int(code) in {429, 500, 502, 503, 504}:
+            return True
+    except (TypeError, ValueError):
+        pass
+
+    message = str(error).upper()
+    return any(marker in message for marker in (
+        "UNAVAILABLE", "RESOURCE_EXHAUSTED", "TOO MANY REQUESTS",
+        "HIGH DEMAND", "INTERNAL SERVER ERROR", "BAD GATEWAY",
+        "GATEWAY TIMEOUT", "SERVICE UNAVAILABLE",
+    ))
+
+
+def _generate_with_fallback(
+    client: genai.Client,
+    uploaded: object,
+    prompt: str,
+    primary_model: str,
+    fallback_model: str,
+) -> str:
+    """Retry the primary once, then use the configured fallback for transient failures."""
+    models = [primary_model]
+    if fallback_model and fallback_model != primary_model:
+        models.append(fallback_model)
+
+    for index, model_name in enumerate(models):
+        attempts = 2 if index == 0 else 1
+        for attempt in range(attempts):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[uploaded, prompt],
+                )
+                result = (response.text or "").strip()
+                if not result:
+                    raise RuntimeError("Gemini returned an empty analysis")
+                return result
+            except Exception as exc:
+                if not _is_temporary_model_error(exc):
+                    raise
+                if attempt + 1 < attempts:
+                    time.sleep(5)
+                    continue
+                if index + 1 >= len(models):
+                    raise
+    raise RuntimeError("No Gemini model was configured")
+
+
 def analyze_video(
     path: str,
     mime_type: str,
     language: str,
     api_key: str,
     model: str,
+    fallback_model: str = "gemini-2.5-flash-lite",
 ) -> str:
     """Upload a Telegram video to Gemini, wait for processing, then analyze it."""
     client = genai.Client(api_key=api_key)
@@ -62,14 +117,13 @@ def analyze_video(
             time.sleep(5)
             uploaded = client.files.get(name=uploaded.name)
 
-        response = client.models.generate_content(
-            model=model,
-            contents=[uploaded, PROMPTS.get(language, PROMPTS["uz"])],
+        return _generate_with_fallback(
+            client=client,
+            uploaded=uploaded,
+            prompt=PROMPTS.get(language, PROMPTS["uz"]),
+            primary_model=model,
+            fallback_model=fallback_model,
         )
-        result = (response.text or "").strip()
-        if not result:
-            raise RuntimeError("Gemini returned an empty analysis")
-        return result
     finally:
         if uploaded is not None:
             try:

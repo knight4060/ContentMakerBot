@@ -28,6 +28,7 @@ class Settings:
     admin_ids: frozenset[int]
     gemini_api_key: str
     gemini_model: str
+    gemini_fallback_model: str
     log_level: str
 
     @classmethod
@@ -39,6 +40,7 @@ class Settings:
             admin_ids=parse_admin_ids(os.getenv("ADMIN_IDS", "")),
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+            gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite").strip(),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         )
 
