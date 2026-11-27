@@ -833,8 +833,21 @@ async def terms_command(message: Message) -> None:
 
 
 @router.message(Command("paysupport"))
-async def payment_support(message: Message) -> None:
-    await message.answer("💳 To‘lov yordami: @ContentMaker_UZ_bot ichida muammo tafsilotlari va Telegram to‘lov kvitansiyasini yuboring. Admin bilan bog‘lanish uchun bot egasiga murojaat qiling.")
+async def payment_support(message: Message, bot: Bot) -> None:
+    await message.answer("💳 To‘lov bo‘yicha murojaatingiz qabul qilindi. Administratorlar ko‘rib chiqadi.")
+    if message.from_user is None:
+        return
+    details = (message.text or "").partition(" ")[2].strip() or "To‘lov bo‘yicha yordam so‘radi."
+    for admin_id in settings.admin_ids:
+        try:
+            await bot.send_message(
+                admin_id,
+                f"💳 Paysupport murojaati\nUser ID: {message.from_user.id}\n"
+                f"Username: @{message.from_user.username or 'yo‘q'}\n"
+                f"Xabar: {details}",
+            )
+        except Exception:
+            logger.exception("Could not forward paysupport request to admin %s", admin_id)
 
 
 @router.message(Command("grant"))
