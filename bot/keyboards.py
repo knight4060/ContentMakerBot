@@ -1,0 +1,35 @@
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
+
+LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[[
+    InlineKeyboardButton(text="O‘zbekcha", callback_data="lang:uz"),
+    InlineKeyboardButton(text="English", callback_data="lang:en"),
+    InlineKeyboardButton(text="Русский", callback_data="lang:ru"),
+]])
+
+MENU_LABELS = {
+    "uz": ["Video yuklash", "AI video tahlili", "Hashtag + Description", "SEO", "Sozlamalar", "Yordam"],
+    "en": ["Download video", "AI video analysis", "Hashtag + Description", "SEO", "Settings", "Help"],
+    "ru": ["Скачать видео", "AI-анализ видео", "Хэштеги + описание", "SEO", "Настройки", "Помощь"],
+}
+
+
+def main_menu(language: str) -> ReplyKeyboardMarkup:
+    labels = MENU_LABELS.get(language, MENU_LABELS["uz"])
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=labels[0]), KeyboardButton(text=labels[1])],
+            [KeyboardButton(text=labels[2]), KeyboardButton(text=labels[3])],
+            [KeyboardButton(text=labels[4]), KeyboardButton(text=labels[5])],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder={
+            "uz": "Kerakli bo‘limni tanlang",
+            "en": "Choose an option",
+            "ru": "Выберите раздел",
+        }.get(language, "Kerakli bo‘limni tanlang"),
+    )
