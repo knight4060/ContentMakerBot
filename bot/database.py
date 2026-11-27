@@ -142,7 +142,8 @@ class Database:
             .select("trial_started_at,trial_ends_at,trial_used,referred_by")
             .eq("telegram_id", telegram_id).maybe_single().execute()
         )
-        return response.data or {}
+        data = getattr(response, "data", None) if response is not None else None
+        return data if isinstance(data, dict) else {}
 
     async def start_trial_if_new(self, telegram_id: int) -> None:
         from datetime import datetime, timedelta, timezone
