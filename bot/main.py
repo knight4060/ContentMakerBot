@@ -180,7 +180,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         with tempfile.NamedTemporaryFile(prefix="contentmaker_", suffix=suffix, delete=False) as temp:
             temp_path = temp.name
         await bot.download(file_id, destination=temp_path)
-        report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model)
+        report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
         await status.edit_text(chunks[0])
