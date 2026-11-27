@@ -14,10 +14,10 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.exceptions import TelegramBadRequest
 
-from bot.ai_video import analyze_video
+from bot.ai_video import analyze_video\nfrom bot.ai_content import generate_caption_and_hashtags
 from bot.tts import synthesize_speech
 from bot.config import settings
 from bot.database import Database
@@ -114,7 +114,149 @@ TEXTS = {
 }
 
 
-async def get_language(user_id: int) -> str:
+
+CONTENT_FLOW_TEXT = {
+    "uz": {
+        "choose_platform": "📱 Qaysi platforma uchun tayyorlaymiz?",
+        "choose_language": "🌐 Natija qaysi tilda bo‘lsin?",
+        "send_topic": "✍️ Video mavzusini yoki qisqacha mazmunini yuboring.",
+        "working": "⏳ Caption va hashtaglar tayyorlanmoqda...",
+        "failed": "❌ Kontent yaratilmadi. Qayta urinib ko‘ring.",
+        "result": "📝 Caption\\n{caption}\\n\\n#️⃣ Hashtaglar\\n{hashtags}",
+        "copy_caption": "📋 Caption nusxalash",
+        "copy_tags": "📋 Hashtaglarni nusxalash",
+        "again": "🔄 Qayta yaratish",
+    },
+    "en": {
+        "choose_platform": "📱 Which platform is this for?",
+        "choose_language": "🌐 Choose the output language:",
+        "send_topic": "✍️ Send the video topic or a short summary.",
+        "working": "⏳ Creating your caption and hashtags...",
+        "failed": "❌ Could not generate the content. Please try again.",
+        "result": "📝 Caption\\n{caption}\\n\\n#️⃣ Hashtags\\n{hashtags}",
+        "copy_caption": "📋 Copy caption",
+        "copy_tags": "📋 Copy hashtags",
+        "again": "🔄 Regenerate",
+    },
+    "ru": {
+        "choose_platform": "📱 Для какой платформы подготовить текст?",
+        "choose_language": "🌐 Выберите язык результата:",
+        "send_topic": "✍️ Отправьте тему видео или краткое описание.",
+        "working": "⏳ Создаю описание и хэштеги...",
+        "failed": "❌ Не удалось создать текст. Попробуйте ещё раз.",
+        "result": "📝 Описание\\n{caption}\\n\\n#️⃣ Хэштеги\\n{hashtags}",
+        "copy_caption": "📋 Копировать описание",
+        "copy_tags": "📋 Копировать хэштеги",
+        "again": "🔄 Создать ещё раз",
+    },
+}
+
+
+def content_platform_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Instagram Reels", callback_data="content_platform:instagram")],
+        [InlineKeyboardButton(text="YouTube Shorts", callback_data="content_platform:youtube")],
+        [InlineKeyboardButton(text="TikTok", callback_data="content_platform:tiktok")],
+    ])
+
+
+def content_language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="content_language:uz"),
+        InlineKeyboardButton(text="🇬🇧 English", callback_data="content_language:en"),
+        InlineKeyboardButton(text="🇷🇺 Русский", callback_data="content_language:ru"),
+    ]])
+
+
+def content_result_keyboard(caption: str, hashtags: str, language: str) -> InlineKeyboardMarkup:
+    labels = CONTENT_FLOW_TEXT[language]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=labels["copy_caption"], copy_text=CopyTextButton(text=caption)),
+            InlineKeyboardButton(text=labels["copy_tags"], copy_text=CopyTextButton(text=hashtags)),
+        ],
+        [InlineKeyboardButton(text=labels["again"], callback_data="content_regen")],
+    ])
+
+
+async def generate_and_send_content(message: Message, state: FSMContext, language: str) -> None:
+    data = await state.get_data()
+    topic = str(data.get("content_topic", "")).strip()
+    platform = str(data.get("content_platform", ""))
+    output_language = str(data.get("content_language", language))
+    if not settings.gemini_api_key:
+        await message.answer(CONTENT_FLOW_TEXT[language]["failed"])
+        return
+    status = await message.answer(CONTENT_FLOW_TEXT[language]["working"])
+    try:
+        caption, hashtags = await asyncio.to_thread(
+            generate_caption_and_hashtags,
+            topic,
+            platform,
+            output_language,
+            settings.gemini_api_key,
+            settings.gemini_model,
+        )
+        await state.update_data(content_caption=caption, content_hashtags=hashtags)
+        await status.edit_text(
+            CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
+            parse_mode="HTML",
+            reply_markup=content_result_keyboard(caption, hashtags, language),
+        )
+        await state.set_state(None)
+    except Exception:
+        logger.exception("Content generation failed")
+        await status.edit_text(CONTENT_FLOW_TEXT[language]["failed"])
+
+
+@router.callback_query(F.data.startswith("content_platform:"))
+async def choose_content_platform(callback: CallbackQuery, state: FSMContext) -> None:
+    platform = (callback.data or "").split(":", 1)[-1]
+    if platform not in {"instagram", "youtube", "tiktok"}:
+        await callback.answer("Invalid platform", show_alert=True)
+        return
+    await state.update_data(content_platform=platform)
+    await state.set_state(HashtagStates.waiting_for_topic)
+    language = await get_language(callback.from_user.id)
+    await callback.message.answer(CONTENT_FLOW_TEXT[language]["choose_language"], reply_markup=content_language_keyboard())
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("content_language:"))
+async def choose_content_language(callback: CallbackQuery, state: FSMContext) -> None:
+    language = (callback.data or "").split(":", 1)[-1]
+    if language not in {"uz", "en", "ru"}:
+        await callback.answer("Invalid language", show_alert=True)
+        return
+    await state.update_data(content_language=language)
+    user_language = await get_language(callback.from_user.id)
+    await callback.message.answer(CONTENT_FLOW_TEXT[user_language]["send_topic"])
+    await callback.answer()
+
+
+@router.message(HashtagStates.waiting_for_topic, F.text)
+async def receive_content_topic(message: Message, state: FSMContext) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    topic = (message.text or "").strip()
+    if not topic or len(topic) > 2000:
+        await message.answer("Matn 1–2000 belgi oralig‘ida bo‘lsin." if language == "uz" else "Please send 1–2000 characters.")
+        return
+    await state.update_data(content_topic=topic)
+    await generate_and_send_content(message, state, language)
+
+
+@router.callback_query(F.data == "content_regen")
+async def regenerate_content(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    if not data.get("content_topic"):
+        await callback.answer("Session expired. Send the topic again.", show_alert=True)
+        return
+    await callback.answer()
+    if callback.message:
+        language = await get_language(callback.from_user.id)
+        await generate_and_send_content(callback.message, state, language)
+
+\nasync def get_language(user_id: int) -> str:
     if db is None:
         return "uz"
     try:
