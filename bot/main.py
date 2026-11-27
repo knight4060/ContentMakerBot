@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import uuid
+import time
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -14,6 +15,8 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
+from google import genai
+
 from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, ReplyKeyboardMarkup
 from aiogram.exceptions import TelegramBadRequest
 
@@ -77,6 +80,10 @@ def audio_button(token: str, language: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=labels.get(language, labels["uz"]), callback_data=f"tts:{token}")
     ]])
+
+class AdvisorStates(StatesGroup):
+    active = State()
+
 
 class AnalysisStates(StatesGroup):
     waiting_for_video = State()
@@ -800,6 +807,76 @@ async def get_ai_entitlement(user_id: int) -> tuple[str, int, int, int]:
         except ValueError:
             logger.warning("Invalid trial expiry for user %s", user_id)
     return "free", 1, 0, 0
+
+
+async def can_use_advisor(user_id: int) -> bool:
+    if db is None:
+        return False
+    subscription = await db.get_active_subscription(user_id)
+    if not subscription:
+        return False
+    return str(subscription.get("plan", "")).lower() in {"creator", "ultimate"}
+
+
+def advisor_system_prompt(language: str) -> str:
+    language_name = {"uz": "o‘zbek", "en": "English", "ru": "русский"}.get(language, "o‘zbek")
+    return (
+        "Sening isming ContentMaker AI. O‘zingni doimo ContentMaker AI deb tanishtir. "
+        "Sen faqat ijtimoiy tarmoqlarda videolar tavsiyalarga (rekomendatsiyalarga) chiqish "
+        "imkoniyatini oshirish strategiyalari va hashtaglarni to‘g‘ri tanlash bo‘yicha maslahatchisan. "
+        "Video mavzusi, auditoriya, platforma, post vaqti, caption, trendga moslik va hashtag "
+        "tanlash bo‘yicha amaliy, halol maslahat ber. Hech qachon viral bo‘lishni kafolatlama. "
+        "Boshqa mavzulardagi savollarga muloyimlik bilan faqat shu yo‘nalishda yordam bera olishingni ayt. "
+        f"Foydalanuvchiga {language_name} tilida javob ber."
+    )
+
+
+async def answer_advisor(message: Message, state: FSMContext, language: str) -> None:
+    if not settings.gemini_api_key:
+        await message.answer("⚠️ AI hozircha sozlanmagan.")
+        return
+    data = await state.get_data()
+    history = list(data.get("advisor_history", []))
+    history.append({"role": "user", "parts": [{"text": (message.text or "")[:3000]}]})
+    try:
+        def generate():
+            client = genai.Client(api_key=settings.gemini_api_key)
+            try:
+                chat = client.chats.create(
+                    model=settings.gemini_model,
+                    config={"system_instruction": advisor_system_prompt(language)},
+                    history=history[:-1],
+                )
+                return chat.send_message(history[-1]["parts"][0]["text"]).text or ""
+            finally:
+                client.close()
+        reply = await asyncio.to_thread(generate)
+        if not reply.strip():
+            reply = "Savolingizni biroz boshqacha yozib ko‘ring."
+        history.append({"role": "model", "parts": [{"text": reply}]})
+        await state.update_data(advisor_history=history[-12:])
+        await message.answer(reply[:4000])
+    except Exception:
+        logger.exception("ContentMaker AI advisor request failed")
+        await message.answer("⚠️ Javob tayyorlashda xatolik yuz berdi. Qayta urinib ko‘ring.")
+
+
+@router.message(AdvisorStates.active, F.text)
+async def advisor_chat_message(message: Message, state: FSMContext) -> None:
+    if message.from_user is None:
+        return
+    data = await state.get_data()
+    expires_at = float(data.get("advisor_expires_at", 0))
+    if time.time() >= expires_at:
+        await state.clear()
+        language = await get_language(message.from_user.id)
+        await message.answer(
+            "⏰ 15 daqiqalik maslahat vaqti tugadi. Suhbatni qayta boshlash uchun «🤖 AI bilan maslahat» tugmasini bosing.",
+            reply_markup=main_menu(language),
+        )
+        return
+    language = await get_language(message.from_user.id)
+    await answer_advisor(message, state, language)
 
 
 async def can_use_ai(user_id: int) -> tuple[bool, str, bool]:
@@ -1665,7 +1742,7 @@ async def menu_router(message: Message, state: FSMContext) -> None:
         return
     language = await get_language(message.from_user.id)
     labels = MENU_LABELS[language]
-    actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "plans", "referral", "settings", "help")))
+    actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "plans", "referral", "settings", "help", "advisor")))
     action = actions.get(message.text)
     if action is None:
         await show_chat_panel(message, message.from_user.id, TEXTS[language]["unknown"], reply_markup=main_menu(language))
@@ -1691,6 +1768,26 @@ async def menu_router(message: Message, state: FSMContext) -> None:
         return
     if action == "referral":
         await referral_info(message, message.bot)
+        return
+    if action == "advisor":
+        await state.clear()
+        if not await can_use_advisor(message.from_user.id):
+            await show_chat_panel(
+                message, message.from_user.id,
+                "🔒 «AI bilan maslahat» faqat faol Creator va Ultimate obunachilari uchun mavjud. Tarifni ko‘rish: /subscribe",
+                reply_markup=main_menu(language),
+            )
+            return
+        await state.set_state(AdvisorStates.active)
+        await state.update_data(advisor_expires_at=time.time() + 15 * 60, advisor_history=[])
+        await show_chat_panel(
+            message, message.from_user.id,
+            "🤖 ContentMaker AI bilan suhbat boshlandi!\n\n"
+            "Savolingizni bering. Men tavsiyalarga chiqish imkoniyatini oshirish "
+            "va hashtaglarni to‘g‘ri tanlash bo‘yicha maslahat beraman.\n\n"
+            "⏳ Suhbat vaqti: 15 daqiqa.",
+            reply_markup=main_menu(language),
+        )
         return
     if action == "settings":
         await show_chat_panel(message, message.from_user.id, "⚙️ Sozlamalar:", reply_markup=settings_keyboard())
