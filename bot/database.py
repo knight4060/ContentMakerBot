@@ -305,3 +305,26 @@ class Database:
         await asyncio.to_thread(
             lambda: self._client.table("ai_analyses").insert(payload).execute()
         )
+
+
+    async def add_sponsor_channel(self, chat_id: int, title: str, username: str) -> None:
+        await asyncio.to_thread(
+            lambda: self._client.table("sponsor_channels").upsert({
+                "chat_id": chat_id, "title": title, "username": username.lstrip("@"),
+                "is_active": True,
+            }, on_conflict="chat_id").execute()
+        )
+
+    async def get_sponsor_channels(self) -> list[dict[str, Any]]:
+        response = await asyncio.to_thread(
+            lambda: self._client.table("sponsor_channels").select(
+                "id,chat_id,title,username,is_active"
+            ).eq("is_active", True).order("created_at").execute()
+        )
+        return response.data or []
+
+    async def remove_sponsor_channel(self, sponsor_id: str) -> None:
+        await asyncio.to_thread(
+            lambda: self._client.table("sponsor_channels").delete()
+            .eq("id", sponsor_id).execute()
+        )
