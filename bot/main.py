@@ -2,17 +2,30 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import tempfile
+from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, Message
 
+from bot.ai_video import analyze_video
 from bot.config import settings
 from bot.database import Database
 from bot.keyboards import LANGUAGE_KEYBOARD, MENU_LABELS, main_menu
 
 router = Router()
 db: Database | None = None
+logger = logging.getLogger(__name__)
+
+
+class AnalysisStates(StatesGroup):
+    waiting_for_video = State()
+
 
 TEXTS = {
     "uz": {
@@ -20,11 +33,18 @@ TEXTS = {
         "welcome": "Content Maker botiga xush kelibsiz! Kerakli bo‘limni tanlang.",
         "saved": "Til saqlandi. Kerakli bo‘limni tanlang.",
         "video": "Video yuklash bo‘limi keyingi bosqichda ulanadi. Hozircha video yoki havola yuborishingiz mumkin.",
-        "analysis": "AI video tahlili Gemini orqali keyingi bosqichda ulanadi.",
+        "analysis": "Tahlil qilish uchun videoni yuboring. Hozircha MP4, MOV yoki WEBM formatlari, 20 MB gacha.",
+        "analysis_missing_key": "AI tahlil hozircha sozlanmagan. Administrator Gemini API kalitini ulashi kerak.",
+        "analysis_processing": "Videongiz qabul qilindi. Gemini uni tahlil qilmoqda, biroz kuting...",
+        "analysis_done": "Video tahlili tayyor:",
+        "analysis_failed": "Videoni tahlil qilishda xatolik yuz berdi. Boshqa video bilan qayta urinib ko‘ring.",
+        "analysis_format": "Iltimos, MP4, MOV yoki WEBM formatidagi video yuboring.",
+        "analysis_size": "Video 20 MB dan katta. Iltimos, kichikroq video yuboring.",
+        "analysis_cancel": "Video tahlili bekor qilindi.",
         "hashtags": "Hashtag + Description generatori keyingi bosqichda ulanadi.",
         "seo": "SEO vositalari keyingi bosqichda ulanadi.",
         "settings": "Tilni o‘zgartirish uchun /language buyrug‘ini yuboring.",
-        "help": "Yordam: /start — boshlash, /language — tilni tanlash.",
+        "help": "Yordam: /start — boshlash, /language — tilni tanlash. AI tahlil uchun menyudan «AI video tahlili»ni bosing.",
         "unknown": "Menyudagi bo‘limlardan birini tanlang.",
         "error": "Xatolik yuz berdi. Birozdan so‘ng qayta urinib ko‘ring.",
     },
@@ -33,7 +53,14 @@ TEXTS = {
         "welcome": "Welcome to Content Maker! Choose a section.",
         "saved": "Language saved. Choose a section.",
         "video": "The video downloader will be connected in the next step. You can send a video or link for now.",
-        "analysis": "Gemini-powered video analysis will be connected in the next step.",
+        "analysis": "Send a video to analyze. MP4, MOV or WEBM, up to 20 MB.",
+        "analysis_missing_key": "AI analysis is not configured yet. The administrator must add a Gemini API key.",
+        "analysis_processing": "Video received. Gemini is analyzing it. Please wait...",
+        "analysis_done": "Video analysis is ready:",
+        "analysis_failed": "The video could not be analyzed. Please try another video.",
+        "analysis_format": "Please send a video in MP4, MOV or WEBM format.",
+        "analysis_size": "The video is larger than 20 MB. Please send a smaller video.",
+        "analysis_cancel": "Video analysis cancelled.",
         "hashtags": "The Hashtag + Description generator will be connected in the next step.",
         "seo": "SEO tools will be connected in the next step.",
         "settings": "Send /language to change your language.",
@@ -46,7 +73,14 @@ TEXTS = {
         "welcome": "Добро пожаловать в Content Maker! Выберите раздел.",
         "saved": "Язык сохранён. Выберите раздел.",
         "video": "Загрузчик видео будет подключён на следующем этапе. Пока отправьте видео или ссылку.",
-        "analysis": "AI-анализ видео с Gemini будет подключён на следующем этапе.",
+        "analysis": "Отправьте видео для анализа. MP4, MOV или WEBM, до 20 МБ.",
+        "analysis_missing_key": "AI-анализ пока не настроен. Администратору нужно добавить ключ Gemini API.",
+        "analysis_processing": "Видео получено. Gemini анализирует его. Пожалуйста, подождите...",
+        "analysis_done": "Анализ видео готов:",
+        "analysis_failed": "Не удалось проанализировать видео. Попробуйте другое видео.",
+        "analysis_format": "Отправьте видео в формате MP4, MOV или WEBM.",
+        "analysis_size": "Видео больше 20 МБ. Отправьте файл меньшего размера.",
+        "analysis_cancel": "Анализ видео отменён.",
         "hashtags": "Генератор хэштегов и описаний будет подключён на следующем этапе.",
         "seo": "SEO-инструменты будут подключены на следующем этапе.",
         "settings": "Отправьте /language, чтобы изменить язык.",
@@ -57,8 +91,19 @@ TEXTS = {
 }
 
 
+async def get_language(user_id: int) -> str:
+    if db is None:
+        return "uz"
+    try:
+        return await db.get_language(user_id)
+    except Exception:
+        logger.exception("Could not read user language")
+        return "uz"
+
+
 @router.message(CommandStart())
-async def start(message: Message) -> None:
+async def start(message: Message, state: FSMContext) -> None:
+    await state.clear()
     if db is None or message.from_user is None:
         return
     user = message.from_user
@@ -67,12 +112,20 @@ async def start(message: Message) -> None:
 
 
 @router.message(Command("language"))
-async def choose_language(message: Message) -> None:
+async def choose_language(message: Message, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
 
 
+@router.message(Command("cancel"))
+async def cancel_analysis(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    await message.answer(TEXTS[language]["analysis_cancel"], reply_markup=main_menu(language))
+
+
 @router.callback_query(F.data.startswith("lang:"))
-async def save_language(callback: CallbackQuery) -> None:
+async def save_language(callback: CallbackQuery, state: FSMContext) -> None:
     if db is None:
         await callback.answer("Database is not ready", show_alert=True)
         return
@@ -83,30 +136,88 @@ async def save_language(callback: CallbackQuery) -> None:
     user = callback.from_user
     await db.upsert_user(user.id, user.username, user.first_name, language)
     await db.set_language(user.id, language)
+    await state.clear()
     if callback.message:
         await callback.message.answer(TEXTS[language]["saved"], reply_markup=main_menu(language))
     await callback.answer()
 
 
+@router.message(AnalysisStates.waiting_for_video, F.video | F.document)
+async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    video = message.video
+    if video:
+        file_id = video.file_id
+        file_size = video.file_size or 0
+        mime_type = video.mime_type or "video/mp4"
+        suffix = Path(video.file_name or "upload.mp4").suffix or ".mp4"
+    elif message.document:
+        document = message.document
+        file_id = document.file_id
+        file_size = document.file_size or 0
+        mime_type = document.mime_type or ""
+        suffix = Path(document.file_name or "upload.mp4").suffix or ".mp4"
+        if not mime_type.startswith("video/") and suffix.lower() not in {".mp4", ".mov", ".webm"}:
+            await message.answer(TEXTS[language]["analysis_format"])
+            return
+    else:
+        return
+
+    if suffix.lower() not in {".mp4", ".mov", ".webm"} and mime_type not in {"video/mp4", "video/quicktime", "video/webm"}:
+        await message.answer(TEXTS[language]["analysis_format"])
+        return
+    if file_size > 20 * 1024 * 1024:
+        await message.answer(TEXTS[language]["analysis_size"])
+        return
+    if not settings.gemini_api_key:
+        await state.clear()
+        await message.answer(TEXTS[language]["analysis_missing_key"], reply_markup=main_menu(language))
+        return
+
+    status = await message.answer(TEXTS[language]["analysis_processing"])
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="contentmaker_", suffix=suffix, delete=False) as temp:
+            temp_path = temp.name
+        await bot.download(file_id, destination=temp_path)
+        report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model)
+        await status.edit_text(f"{TEXTS[language]['analysis_done']}\n\n{report}")
+        await state.clear()
+    except Exception:
+        logger.exception("Gemini video analysis failed")
+        await status.edit_text(TEXTS[language]["analysis_failed"])
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+@router.message(AnalysisStates.waiting_for_video)
+async def reject_non_video(message: Message) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    await message.answer(TEXTS[language]["analysis_format"])
+
+
 @router.message(F.text)
-async def menu_router(message: Message) -> None:
+async def menu_router(message: Message, state: FSMContext) -> None:
     if db is None or message.from_user is None or message.text is None:
         return
-    language = await db.get_language(message.from_user.id)
+    language = await get_language(message.from_user.id)
     labels = MENU_LABELS[language]
     actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "settings", "help")))
     action = actions.get(message.text)
     if action is None:
         await message.answer(TEXTS[language]["unknown"], reply_markup=main_menu(language))
         return
+    if action == "analysis":
+        await state.set_state(AnalysisStates.waiting_for_video)
+        await message.answer(TEXTS[language]["analysis"], reply_markup=main_menu(language))
+        return
     await message.answer(TEXTS[language][action], reply_markup=main_menu(language))
 
 
 @router.message()
 async def other_messages(message: Message) -> None:
-    if db is None:
-        return
-    language = await db.get_language(message.from_user.id) if message.from_user else "uz"
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
     if message.video or message.document:
         await message.answer(TEXTS[language]["video"])
     else:
@@ -122,9 +233,9 @@ async def main() -> None:
     )
     db = Database(settings.supabase_url, settings.supabase_service_role_key)
     bot = Bot(token=settings.bot_token)
-    dispatcher = Dispatcher()
+    dispatcher = Dispatcher(storage=MemoryStorage())
     dispatcher.include_router(router)
-    logging.info("Content Maker bot is starting")
+    logger.info("Content Maker bot is starting")
     try:
         await dispatcher.start_polling(bot)
     finally:
