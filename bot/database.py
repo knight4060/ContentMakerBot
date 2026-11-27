@@ -266,3 +266,10 @@ class Database:
             lambda: self._client.table("ai_usage_daily")
             .upsert(payload, on_conflict="telegram_id,usage_date").execute()
         )
+
+    async def get_total_bonus_used(self, telegram_id: int) -> int:
+        response = await asyncio.to_thread(
+            lambda: self._client.table("ai_usage_daily").select("bonus_credits_used")
+            .eq("telegram_id", telegram_id).execute()
+        )
+        return sum(int(row.get("bonus_credits_used", 0)) for row in (response.data or []))

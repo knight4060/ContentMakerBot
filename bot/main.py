@@ -689,7 +689,7 @@ async def can_use_ai(user_id: int) -> tuple[bool, str, bool]:
     if used < limit:
         return True, "", False
     referrals = await db.get_referral_counts(user_id)
-    bonus_used = int(usage.get("bonus_credits_used", 0))
+    bonus_used = await db.get_total_bonus_used(user_id)
     if referrals["qualified"] > bonus_used:
         return True, "", True
     return False, f"⛔ Bugungi AI limitingiz tugadi ({limit} ta). Qo‘shimcha imkoniyat uchun /subscribe yoki /referral buyrug‘idan foydalaning.", False
