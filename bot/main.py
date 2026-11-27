@@ -26,9 +26,9 @@ logger = logging.getLogger(__name__)
 
 
 def format_report_for_telegram(report: str) -> str:
-    \"\"\"Safely render Gemini's **bold** Markdown as Telegram HTML.\"\"\"
+    """Safely render Gemini's **bold** Markdown as Telegram HTML."""
     escaped = html.escape(report)
-    return re.sub(r\"\\*\\*(.+?)\\*\\*\", r\"<b>\\1</b>\", escaped, flags=re.DOTALL)
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped, flags=re.DOTALL)
 
 
 class AnalysisStates(StatesGroup):
@@ -191,9 +191,9 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
-        await status.edit_text(format_report_for_telegram(chunks[0]), parse_mode=\"HTML\")
+        await status.edit_text(format_report_for_telegram(chunks[0]), parse_mode="HTML")
         for chunk in chunks[1:]:
-            await message.answer(format_report_for_telegram(chunk), parse_mode=\"HTML\")
+            await message.answer(format_report_for_telegram(chunk), parse_mode="HTML")
         await state.clear()
     except Exception:
         logger.exception("Gemini video analysis failed")
