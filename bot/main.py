@@ -19,6 +19,7 @@ from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
 from bot.ai_content import generate_caption_and_hashtags
+from bot.ai_seo import generate_seo_content
 from bot.tts import synthesize_speech
 from bot.config import settings
 from bot.database import Database
@@ -52,6 +53,10 @@ class AnalysisStates(StatesGroup):
 
 
 class HashtagStates(StatesGroup):
+    waiting_for_topic = State()
+
+
+class SeoStates(StatesGroup):
     waiting_for_topic = State()
 
 
@@ -263,6 +268,104 @@ async def regenerate_content(callback: CallbackQuery, state: FSMContext) -> None
 
 
 
+
+SEO_FLOW_TEXT = {
+    "uz": {"platform": "🔎 SEO qaysi platforma uchun?", "language": "🌐 Natija tilini tanlang:", "topic": "✍️ Video mavzusini yuboring.", "working": "⏳ SEO tayyorlanmoqda...", "failed": "❌ SEO yaratilmadi. Qayta urinib ko‘ring.", "again": "🔄 Qayta yaratish"},
+    "en": {"platform": "🔎 Which platform do you need SEO for?", "language": "🌐 Choose the output language:", "topic": "✍️ Send the video topic.", "working": "⏳ Creating SEO content...", "failed": "❌ SEO generation failed. Please try again.", "again": "🔄 Regenerate"},
+    "ru": {"platform": "🔎 Для какой платформы подготовить SEO?", "language": "🌐 Выберите язык результата:", "topic": "✍️ Отправьте тему видео.", "working": "⏳ Создаю SEO...", "failed": "❌ Не удалось создать SEO. Попробуйте ещё раз.", "again": "🔄 Создать ещё раз"},
+}
+
+
+def seo_platform_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Instagram", callback_data="seo_platform:instagram")],
+        [InlineKeyboardButton(text="YouTube", callback_data="seo_platform:youtube")],
+        [InlineKeyboardButton(text="TikTok", callback_data="seo_platform:tiktok")],
+        [InlineKeyboardButton(text="Pinterest", callback_data="seo_platform:pinterest")],
+    ])
+
+
+def seo_language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="seo_language:uz"),
+        InlineKeyboardButton(text="🇬🇧 English", callback_data="seo_language:en"),
+        InlineKeyboardButton(text="🇷🇺 Русский", callback_data="seo_language:ru"),
+    ]])
+
+
+async def generate_and_send_seo(message: Message, state: FSMContext, language: str) -> None:
+    data = await state.get_data()
+    topic = str(data.get("seo_topic", "")).strip()
+    platform = str(data.get("seo_platform", ""))
+    output_language = str(data.get("seo_language", language))
+    if not settings.gemini_api_key:
+        await message.answer(SEO_FLOW_TEXT[language]["failed"])
+        return
+    status = await message.answer(SEO_FLOW_TEXT[language]["working"])
+    try:
+        result = await asyncio.to_thread(
+            generate_seo_content, topic, platform, output_language,
+            settings.gemini_api_key, settings.gemini_model,
+        )
+        await state.update_data(seo_result=result)
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
+        ]])
+        await status.edit_text(html.escape(result), parse_mode="HTML", reply_markup=keyboard)
+        await state.set_state(None)
+    except Exception:
+        logger.exception("SEO generation failed")
+        await status.edit_text(SEO_FLOW_TEXT[language]["failed"])
+
+
+@router.callback_query(F.data.startswith("seo_platform:"))
+async def choose_seo_platform(callback: CallbackQuery, state: FSMContext) -> None:
+    platform = (callback.data or "").split(":", 1)[-1]
+    if platform not in {"instagram", "youtube", "tiktok", "pinterest"}:
+        await callback.answer("Invalid platform", show_alert=True)
+        return
+    await state.update_data(seo_platform=platform)
+    await state.set_state(SeoStates.waiting_for_topic)
+    language = await get_language(callback.from_user.id)
+    await callback.message.answer(SEO_FLOW_TEXT[language]["language"], reply_markup=seo_language_keyboard())
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seo_language:"))
+async def choose_seo_language(callback: CallbackQuery, state: FSMContext) -> None:
+    language = (callback.data or "").split(":", 1)[-1]
+    if language not in {"uz", "en", "ru"}:
+        await callback.answer("Invalid language", show_alert=True)
+        return
+    await state.update_data(seo_language=language)
+    user_language = await get_language(callback.from_user.id)
+    await callback.message.answer(SEO_FLOW_TEXT[user_language]["topic"])
+    await callback.answer()
+
+
+@router.message(SeoStates.waiting_for_topic, F.text)
+async def receive_seo_topic(message: Message, state: FSMContext) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    topic = (message.text or "").strip()
+    if not topic or len(topic) > 2000:
+        await message.answer("Matn 1–2000 belgi oralig‘ida bo‘lsin." if language == "uz" else "Please send 1–2000 characters.")
+        return
+    await state.update_data(seo_topic=topic)
+    await generate_and_send_seo(message, state, language)
+
+
+@router.callback_query(F.data == "seo_regen")
+async def regenerate_seo(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    if not data.get("seo_topic"):
+        await callback.answer("Session expired. Send the topic again.", show_alert=True)
+        return
+    await callback.answer()
+    if callback.message:
+        language = await get_language(callback.from_user.id)
+        await generate_and_send_seo(callback.message, state, language)
+
+
 async def get_language(user_id: int) -> str:
     if db is None:
         return "uz"
@@ -456,6 +559,14 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     action = actions.get(message.text)
     if action is None:
         await message.answer(TEXTS[language]["unknown"], reply_markup=main_menu(language))
+        return
+    if action == "hashtags":
+        await state.clear()
+        await message.answer(CONTENT_FLOW_TEXT[language]["choose_platform"], reply_markup=content_platform_keyboard())
+        return
+    if action == "seo":
+        await state.clear()
+        await message.answer(SEO_FLOW_TEXT[language]["platform"], reply_markup=seo_platform_keyboard())
         return
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
