@@ -79,7 +79,13 @@ class Database:
             .eq("telegram_id", telegram_id).eq("usage_date", today)
             .maybe_single().execute()
         )
-        return response.data or {"analyses_used": 0, "bonus_credits_used": 0}
+        data = getattr(response, "data", None) if response is not None else None
+        if not isinstance(data, dict):
+            return {"analyses_used": 0, "bonus_credits_used": 0}
+        return {
+            "analyses_used": int(data.get("analyses_used") or 0),
+            "bonus_credits_used": int(data.get("bonus_credits_used") or 0),
+        }
 
     async def record_analysis(self, telegram_id: int) -> None:
         from datetime import date
