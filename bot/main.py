@@ -6,6 +6,7 @@ import re
 import logging
 import os
 import tempfile
+import uuid
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -13,9 +14,11 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
+from bot.tts import synthesize_speech
 from bot.config import settings
 from bot.database import Database
 from bot.keyboards import LANGUAGE_KEYBOARD, MENU_LABELS, main_menu
@@ -23,6 +26,7 @@ from bot.keyboards import LANGUAGE_KEYBOARD, MENU_LABELS, main_menu
 router = Router()
 db: Database | None = None
 logger = logging.getLogger(__name__)
+REPORT_AUDIO_CACHE: dict[str, dict[str, object]] = {}
 
 
 def format_report_for_telegram(report: str) -> str:
@@ -30,6 +34,17 @@ def format_report_for_telegram(report: str) -> str:
     escaped = html.escape(report)
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped, flags=re.DOTALL)
 
+
+
+def audio_button(token: str, language: str) -> InlineKeyboardMarkup:
+    labels = {
+        "uz": "🎧 Audio eshitish",
+        "en": "🎧 Listen to audio",
+        "ru": "🎧 Прослушать аудио",
+    }
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=labels.get(language, labels["uz"]), callback_data=f"tts:{token}")
+    ]])
 
 class AnalysisStates(StatesGroup):
     waiting_for_video = State()
@@ -191,7 +206,21 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
-        await status.edit_text(format_report_for_telegram(chunks[0]), parse_mode="HTML")
+        token = uuid.uuid4().hex
+        REPORT_AUDIO_CACHE[token] = {
+            "text": full_report,
+            "language": language,
+            "audio_file_id": None,
+            "document_file_id": None,
+            "generating": False,
+        }
+        if len(REPORT_AUDIO_CACHE) > 2000:
+            REPORT_AUDIO_CACHE.pop(next(iter(REPORT_AUDIO_CACHE)), None)
+        await status.edit_text(
+            format_report_for_telegram(chunks[0]),
+            parse_mode="HTML",
+            reply_markup=audio_button(token, language),
+        )
         for chunk in chunks[1:]:
             await message.answer(format_report_for_telegram(chunk), parse_mode="HTML")
         await state.clear()
@@ -201,6 +230,65 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
     finally:
         if temp_path and os.path.exists(temp_path):
             os.unlink(temp_path)
+
+
+@router.callback_query(F.data.startswith("tts:"))
+async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
+    token = (callback.data or "").split(":", 1)[-1]
+    item = REPORT_AUDIO_CACHE.get(token)
+    if item is None:
+        await callback.answer("Hisobot sessiyasi tugagan. Videoni qayta tahlil qiling.", show_alert=True)
+        return
+    if item.get('generating'):
+        await callback.answer("Audio tayyorlanmoqda. Biroz kuting.")
+        return
+    chat_id = callback.message.chat.id if callback.message else callback.from_user.id
+    cached_file_id = item.get('audio_file_id')
+    cached_document_id = item.get('document_file_id')
+    if isinstance(cached_file_id, str) and cached_file_id:
+        await callback.answer("Audio qayta yuborilmoqda.")
+        await bot.send_audio(chat_id=chat_id, audio=cached_file_id)
+        return
+    if isinstance(cached_document_id, str) and cached_document_id:
+        await callback.answer('Audio fayli qayta yuborilmoqda.')
+        await bot.send_document(chat_id=chat_id, document=cached_document_id)
+        return
+    item['generating'] = True
+    await callback.answer("Audio tayyorlanmoqda...")
+    status = None
+    try:
+        if callback.message:
+            status = await callback.message.answer("🎙️ Hisobot ovozga aylantirilmoqda. Biroz kuting...")
+        audio_bytes = await asyncio.to_thread(
+            synthesize_speech,
+            str(item['text']),
+            str(item['language']),
+            settings.gemini_api_key,
+        )
+        audio_file = BufferedInputFile(audio_bytes, filename="contentmaker-analysis.mp3")
+        try:
+            sent = await bot.send_audio(
+                chat_id=chat_id,
+                audio=audio_file,
+                title="Content Maker — video tahlili",
+                performer="Content Maker AI",
+            )
+        except TelegramBadRequest:
+            sent = await bot.send_document(chat_id=chat_id, document=BufferedInputFile(audio_bytes, filename="contentmaker-analysis.mp3"), caption="🎧 Video tahlili audio hisoboti")
+        if sent.audio:
+            item['audio_file_id'] = sent.audio.file_id
+        elif sent.document:
+            item['document_file_id'] = sent.document.file_id
+        if status:
+            await status.delete()
+    except Exception:
+        logger.exception("Gemini TTS generation failed")
+        if status:
+            await status.edit_text("❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
+        else:
+            await bot.send_message(chat_id, "❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
+    finally:
+        item['generating'] = False
 
 
 @router.message(AnalysisStates.waiting_for_video)
