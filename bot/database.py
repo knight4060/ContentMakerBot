@@ -129,3 +129,124 @@ class Database:
             lambda: self._client.table("telegram_users").select("telegram_id").eq("is_blocked", False).limit(10000).execute()
         )
         return [int(row["telegram_id"]) for row in (response.data or []) if row.get("telegram_id") is not None]
+
+    async def get_trial_info(self, telegram_id: int) -> dict[str, Any]:
+        response = await asyncio.to_thread(
+            lambda: self._client.table("telegram_users")
+            .select("trial_started_at,trial_ends_at,trial_used,referred_by")
+            .eq("telegram_id", telegram_id).maybe_single().execute()
+        )
+        return response.data or {}
+
+    async def start_trial_if_new(self, telegram_id: int) -> None:
+        from datetime import datetime, timedelta, timezone
+        info = await self.get_trial_info(telegram_id)
+        if info.get("trial_used"):
+            return
+        now = datetime.now(timezone.utc)
+        await asyncio.to_thread(
+            lambda: self._client.table("telegram_users").update({
+                "trial_started_at": now.isoformat(),
+                "trial_ends_at": (now + timedelta(days=3)).isoformat(),
+                "trial_used": True,
+            }).eq("telegram_id", telegram_id).execute()
+        )
+
+    async def get_active_subscription(self, telegram_id: int) -> dict[str, Any] | None:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        response = await asyncio.to_thread(
+            lambda: self._client.table("subscriptions").select("*")
+            .eq("telegram_id", telegram_id).eq("status", "active")
+            .gt("expires_at", now).order("expires_at", desc=True).limit(1).execute()
+        )
+        rows = response.data or []
+        return rows[0] if rows else None
+
+    async def activate_subscription(self, telegram_id: int, plan: str, days: int = 30) -> None:
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        await asyncio.to_thread(
+            lambda: self._client.table("subscriptions").insert({
+                "telegram_id": telegram_id, "plan": plan, "status": "active",
+                "starts_at": now.isoformat(),
+                "expires_at": (now + timedelta(days=days)).isoformat(),
+                "granted_by_admin": False,
+            }).execute()
+        )
+
+    async def save_star_payment(self, telegram_id: int, plan: str, stars: int, charge_id: str) -> None:
+        existing = await asyncio.to_thread(
+            lambda: self._client.table("star_payments").select("id")
+            .eq("telegram_charge_id", charge_id).limit(1).execute()
+        )
+        if existing.data:
+            return
+        from datetime import datetime, timezone
+        await asyncio.to_thread(
+            lambda: self._client.table("star_payments").insert({
+                "telegram_id": telegram_id, "plan": plan, "stars_amount": stars,
+                "telegram_charge_id": charge_id, "status": "paid",
+                "paid_at": datetime.now(timezone.utc).isoformat(),
+            }).execute()
+        )
+
+    async def add_referral(self, inviter_id: int, invited_id: int) -> bool:
+        if inviter_id == invited_id:
+            return False
+        existing = await asyncio.to_thread(
+            lambda: self._client.table("referrals").select("id")
+            .eq("invited_telegram_id", invited_id).limit(1).execute()
+        )
+        if existing.data:
+            return False
+        await asyncio.to_thread(
+            lambda: self._client.table("telegram_users").update({"referred_by": inviter_id})
+            .eq("telegram_id", invited_id).execute()
+        )
+        await asyncio.to_thread(
+            lambda: self._client.table("referrals").insert({
+                "inviter_telegram_id": inviter_id, "invited_telegram_id": invited_id,
+                "status": "pending", "bonus_credits": 1,
+            }).execute()
+        )
+        return True
+
+    async def qualify_referral(self, invited_id: int) -> int | None:
+        from datetime import datetime, timezone
+        rows = await asyncio.to_thread(
+            lambda: self._client.table("referrals").select("*")
+            .eq("invited_telegram_id", invited_id).eq("status", "pending").limit(1).execute()
+        )
+        if not rows.data:
+            return None
+        row = rows.data[0]
+        await asyncio.to_thread(
+            lambda: self._client.table("referrals").update({
+                "status": "qualified", "qualified_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", row["id"]).eq("status", "pending").execute()
+        )
+        return int(row["inviter_telegram_id"])
+
+    async def get_referral_counts(self, telegram_id: int) -> dict[str, int]:
+        response = await asyncio.to_thread(
+            lambda: self._client.table("referrals").select("status")
+            .eq("inviter_telegram_id", telegram_id).execute()
+        )
+        rows = response.data or []
+        return {
+            "qualified": sum(1 for row in rows if row.get("status") == "qualified"),
+            "pending": sum(1 for row in rows if row.get("status") == "pending"),
+        }
+
+    async def grant_subscription(self, telegram_id: int, plan: str, days: int = 30) -> None:
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        await asyncio.to_thread(
+            lambda: self._client.table("subscriptions").insert({
+                "telegram_id": telegram_id, "plan": plan, "status": "active",
+                "starts_at": now.isoformat(),
+                "expires_at": (now + timedelta(days=days)).isoformat(),
+                "granted_by_admin": True,
+            }).execute()
+        )
