@@ -865,6 +865,10 @@ async def answer_advisor(message: Message, state: FSMContext, language: str) -> 
 async def advisor_chat_message(message: Message, state: FSMContext) -> None:
     if message.from_user is None:
         return
+    if message.text in {label for labels in MENU_LABELS.values() for label in labels}:
+        await state.clear()
+        await menu_router(message, state)
+        return
     data = await state.get_data()
     expires_at = float(data.get("advisor_expires_at", 0))
     if time.time() >= expires_at:
