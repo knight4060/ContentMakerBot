@@ -274,7 +274,7 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
                 performer="Content Maker AI",
             )
         except TelegramBadRequest:
-            sent = await bot.send_document(chat_id=chat_id, document=BufferedInputFile(audio_bytes, filename="contentmaker-analysis.wav"), caption="🎧 Video tahlili audio hisoboti")
+            sent = await bot.send_document(chat_id=chat_id, document=BufferedInputFile(audio_bytes, filename="contentmaker-analysis.mp3"), caption="🎧 Video tahlili audio hisoboti")
         if sent.audio:
             item['audio_file_id'] = sent.audio.file_id
         elif sent.document:
