@@ -175,13 +175,13 @@ class Database:
             }).execute()
         )
 
-    async def save_star_payment(self, telegram_id: int, plan: str, stars: int, charge_id: str) -> None:
+    async def save_star_payment(self, telegram_id: int, plan: str, stars: int, charge_id: str) -> bool:
         existing = await asyncio.to_thread(
             lambda: self._client.table("star_payments").select("id")
             .eq("telegram_charge_id", charge_id).limit(1).execute()
         )
         if existing.data:
-            return
+            return False
         from datetime import datetime, timezone
         await asyncio.to_thread(
             lambda: self._client.table("star_payments").insert({
@@ -190,6 +190,7 @@ class Database:
                 "paid_at": datetime.now(timezone.utc).isoformat(),
             }).execute()
         )
+        return True
 
     async def add_referral(self, inviter_id: int, invited_id: int) -> bool:
         if inviter_id == invited_id:
