@@ -799,8 +799,9 @@ async def receive_successful_payment(message: Message) -> None:
         if plan not in PLAN_CATALOG or payment.currency != "XTR" or payment.total_amount != PLAN_CATALOG[plan]["stars"]:
             logger.error("Successful payment amount/currency mismatch for %s", message.from_user.id)
             return
-        await db.save_star_payment(message.from_user.id, plan, payment.total_amount, payment.telegram_payment_charge_id)
-        await db.activate_subscription(message.from_user.id, plan, 30)
+        is_new_payment = await db.save_star_payment(message.from_user.id, plan, payment.total_amount, payment.telegram_payment_charge_id)
+        if is_new_payment:
+            await db.activate_subscription(message.from_user.id, plan, 30)
         await message.answer(f"✅ To‘lov qabul qilindi! {PLAN_CATALOG[plan]['label']} obunasi 30 kunga faollashtirildi.\\nKunlik AI limiti: {PLAN_LIMITS[plan]}.")
     except Exception:
         logger.exception("Could not activate paid subscription")
