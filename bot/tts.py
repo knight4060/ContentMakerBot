@@ -42,7 +42,7 @@ def clean_text_for_speech(text: str) -> str:
 
 
 def synthesize_speech(text: str, language: str, api_key: str) -> bytes:
-    """Generate a WAV narration using the Gemini Flash-Lite TTS model."""
+    """Generate a Telegram-ready MP3 narration using Gemini Flash-Lite TTS."""
     spoken_text = clean_text_for_speech(text)
     if not spoken_text:
         raise ValueError("There is no readable text to narrate.")
