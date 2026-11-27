@@ -1068,7 +1068,7 @@ async def admin_grant_subscription(message: Message) -> None:
     if days < 1 or days > 365:
         await message.answer("Kun 1–365 oralig‘ida bo‘lishi kerak.")
         return
-    await db.grant_subscription(int(parts[1]), parts[2].lower(), days)
+    await db.grant_subscription(int(parts[1]), parts[2].lower(), days, message.from_user.id)
     await message.answer("✅ Obuna berildi.")
 
 
@@ -1228,7 +1228,7 @@ async def admin_grant_buttons(callback: CallbackQuery, state: FSMContext) -> Non
             await state.clear()
             return
         try:
-            await db.grant_subscription(int(target_id), str(plan), days)
+            await db.grant_subscription(int(target_id), str(plan), days, callback.from_user.id)
             await state.clear()
             if callback.message:
                 await callback.message.answer(
