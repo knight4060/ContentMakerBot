@@ -31,45 +31,33 @@ db: Database | None = None
 logger = logging.getLogger(__name__)
 REPORT_AUDIO_CACHE: dict[str, dict[str, object]] = {}
 
-# One reusable editable text panel per user chat.
+# Track the latest bot panel so navigation replaces it with a fresh message.
 CHAT_PANEL_IDS: dict[int, int] = {}
 
 
-async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
-    # Telegram only permits InlineKeyboardMarkup on edited messages.
-    # Reply keyboards must be attached to a newly sent message.
-    if isinstance(reply_markup, ReplyKeyboardMarkup):
-        sent = await message.answer(text, reply_markup=reply_markup)
-        CHAT_PANEL_IDS[user_id] = sent.message_id
-        return sent
+async def delete_message_safely(bot: Bot, chat_id: int, message_id: int) -> None:
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except TelegramBadRequest as exc:
+        # The message may already be deleted or too old to remove.
+        logger.debug("Could not delete previous panel %s: %s", message_id, exc)
 
-    panel_id = CHAT_PANEL_IDS.get(user_id)
-    if panel_id:
-        try:
-            return await message.bot.edit_message_text(
-                chat_id=message.chat.id, message_id=panel_id, text=text,
-                reply_markup=reply_markup,
-            )
-        except TelegramBadRequest as exc:
-            if "message is not modified" in str(exc).lower():
-                return message
-            logger.debug("Saved panel edit failed; sending replacement: %s", exc)
+
+async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
+    previous_id = CHAT_PANEL_IDS.get(user_id)
+    if previous_id:
+        await delete_message_safely(message.bot, message.chat.id, previous_id)
     sent = await message.answer(text, reply_markup=reply_markup)
     CHAT_PANEL_IDS[user_id] = sent.message_id
     return sent
 
 
 async def edit_or_send(message: Message, text: str, reply_markup=None) -> Message:
-    # A reply keyboard cannot be attached to editMessageText.
-    if isinstance(reply_markup, ReplyKeyboardMarkup):
-        return await message.answer(text, reply_markup=reply_markup)
-    try:
-        return await message.edit_text(text, reply_markup=reply_markup)
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc).lower():
-            return message
-        logger.debug("Message edit failed; sending replacement: %s", exc)
-        return await message.answer(text, reply_markup=reply_markup)
+    # Replace the old bot message instead of editing it.
+    await delete_message_safely(message.bot, message.chat.id, message.message_id)
+    sent = await message.answer(text, reply_markup=reply_markup)
+    CHAT_PANEL_IDS[message.chat.id] = sent.message_id
+    return sent
 
 
 
