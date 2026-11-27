@@ -21,6 +21,7 @@ from bot.ai_video import analyze_video
 from bot.ai_content import generate_caption_and_hashtags
 from bot.ai_seo import generate_seo_content
 from bot.tts import synthesize_speech
+from bot.video_downloader import download_video, cleanup_download
 from bot.config import settings
 from bot.database import Database
 from bot.keyboards import LANGUAGE_KEYBOARD, MENU_LABELS, main_menu
@@ -60,12 +61,16 @@ class SeoStates(StatesGroup):
     waiting_for_topic = State()
 
 
+class DownloaderStates(StatesGroup):
+    waiting_for_url = State()
+
+
 TEXTS = {
     "uz": {
         "choose": "🎄 Content Maker’ning qishki mavsumiga xush kelibsiz!\n🌐 Tilni tanlang:",
         "welcome": "🎄 Xush kelibsiz! Yangi yil kontentini birga tayyorlaymiz.\n✨ Kerakli bo‘limni tanlang.",
         "saved": "❄️ Til saqlandi!\n🎄 Content Maker’ga xush kelibsiz. Yangi yil kontentingizni yaratishni boshlang!",
-        "video": "🎁 Video yuklash bo‘limi keyingi bosqichda ulanadi. Hozircha video yoki havola yuborishingiz mumkin.\n❄️ Bayramona videolaringizni tayyorlang!",
+        "video": "📥 Video havolasini yuboring. Keyin 1080p yoki eng yuqori sifatni tanlaysiz.\n/cancel — bekor qilish",
         "analysis": "🎬 Videoni yuboring — AI uni tahlil qiladi.\n\n📁 Formatlar: MP4, MOV, WEBM\n📦 Hajmi: 20 MB gacha\n\n❌ Bekor qilish: /cancel",
         "analysis_missing_key": "⚠️ AI tahlil hozircha sozlanmagan. Administrator tizim sozlamalarini tekshirishi kerak.",
         "analysis_processing": "❄️ Video qabul qilindi. Tahlil qilinmoqda...",
@@ -85,7 +90,7 @@ TEXTS = {
         "choose": "🎄 Welcome to Content Maker’s winter season!\n🌐 Choose your language:",
         "welcome": "🎄 Welcome! Let’s create your New Year content together.\n✨ Choose a section.",
         "saved": "❄️ Language saved!\n🎄 Welcome to Content Maker. Let’s create festive content!",
-        "video": "📥 The video downloader will be connected in the next step. You can send a video or link for now.",
+        "video": "📥 Send a video link. Then choose 1080p or the highest available quality.\n/cancel — cancel",
         "analysis": "🎬 Send a video for AI analysis.\n\n📁 Formats: MP4, MOV, WEBM\n📦 Size: up to 20 MB\n\n❌ Cancel: /cancel",
         "analysis_missing_key": "⚠️ AI analysis is not available yet. Please contact the administrator.",
         "analysis_processing": "❄️ Video received. Analyzing...",
@@ -105,7 +110,7 @@ TEXTS = {
         "choose": "🎄 Добро пожаловать в зимний сезон Content Maker!\n🌐 Выберите язык:",
         "welcome": "🎄 Добро пожаловать! Создадим ваш новогодний контент вместе.\n✨ Выберите раздел.",
         "saved": "❄️ Язык сохранён!\n🎄 Добро пожаловать в Content Maker. Начнём создавать праздничный контент!",
-        "video": "📥 Загрузчик видео будет подключён на следующем этапе. Пока отправьте видео или ссылку.",
+        "video": "📥 Отправьте ссылку на видео. Затем выберите 1080p или максимальное качество.\n/cancel — отмена",
         "analysis": "🎬 Отправьте видео для AI-анализа.\n\n📁 Форматы: MP4, MOV, WEBM\n📦 Размер: до 20 МБ\n\n❌ Отмена: /cancel",
         "analysis_missing_key": "⚠️ AI-анализ пока недоступен. Обратитесь к администратору.",
         "analysis_processing": "❄️ Видео получено. Идёт анализ...",
@@ -417,6 +422,59 @@ async def save_language(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
 
 
+@router.message(DownloaderStates.waiting_for_url, F.text)
+async def receive_download_url(message: Message, state: FSMContext) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    url = (message.text or "").strip()
+    if len(url) > 2048:
+        await message.answer("Havola juda uzun." if language == "uz" else "The URL is too long.")
+        return
+    await state.update_data(download_url=url)
+    title = "🎞 Sifatni tanlang:" if language == "uz" else "🎞 Choose quality:" if language == "en" else "🎞 Выберите качество:"
+    best_label = "🏆 Eng yuqori sifat" if language == "uz" else "🏆 Best available" if language == "en" else "🏆 Максимальное качество"
+    await message.answer(title, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="1080p", callback_data="download_quality:1080")],
+        [InlineKeyboardButton(text=best_label, callback_data="download_quality:best")],
+    ]))
+
+
+@router.callback_query(F.data.startswith("download_quality:"))
+async def process_video_download(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    quality = (callback.data or "").split(":", 1)[-1]
+    if quality not in {"1080", "best"}:
+        await callback.answer("Invalid quality", show_alert=True)
+        return
+    data = await state.get_data()
+    url = str(data.get("download_url", ""))
+    if not url:
+        await callback.answer("Havola sessiyasi tugagan. Qayta yuboring.", show_alert=True)
+        return
+    await callback.answer("Yuklash boshlandi...")
+    language = await get_language(callback.from_user.id)
+    status = await callback.message.answer("⏳ Video yuklanmoqda..." if language == "uz" else "⏳ Downloading video..." if language == "en" else "⏳ Загружаю видео...")
+    file_path = None
+    try:
+        file_path = await asyncio.to_thread(download_video, url, quality)
+        from aiogram.types import FSInputFile
+        await bot.send_video(chat_id=callback.from_user.id, video=FSInputFile(file_path), supports_streaming=True, caption="📥 Content Maker orqali yuklandi")
+        await status.delete()
+    except ValueError as exc:
+        await status.edit_text(f"⚠️ {html.escape(str(exc))}", parse_mode="HTML")
+    except Exception:
+        logger.exception("Video link download failed")
+        await status.edit_text("❌ Video yuklanmadi. Havola ochiq ekanini tekshiring yoki boshqa havola yuboring." if language == "uz" else "❌ Download failed. Check that the link is public, or try another link." if language == "en" else "❌ Не удалось скачать видео. Проверьте публичный доступ к ссылке.")
+    finally:
+        if file_path:
+            await asyncio.to_thread(cleanup_download, file_path)
+        await state.clear()
+
+
+@router.message(DownloaderStates.waiting_for_url)
+async def reject_invalid_download_input(message: Message) -> None:
+    language = await get_language(message.from_user.id) if message.from_user else "uz"
+    await message.answer("Iltimos, video havolasini matn ko‘rinishida yuboring." if language == "uz" else "Please send a video URL as text.")
+
+
 @router.message(AnalysisStates.waiting_for_video, F.video | F.document)
 async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) -> None:
     language = await get_language(message.from_user.id) if message.from_user else "uz"
@@ -567,6 +625,10 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     if action == "seo":
         await state.clear()
         await message.answer(SEO_FLOW_TEXT[language]["platform"], reply_markup=seo_platform_keyboard())
+        return
+    if action == "video":
+        await state.set_state(DownloaderStates.waiting_for_url)
+        await message.answer(TEXTS[language]["video"], reply_markup=main_menu(language))
         return
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
