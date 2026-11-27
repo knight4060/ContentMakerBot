@@ -14,7 +14,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
+from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, ReplyKeyboardMarkup
 from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
@@ -36,6 +36,13 @@ CHAT_PANEL_IDS: dict[int, int] = {}
 
 
 async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
+    # Telegram only permits InlineKeyboardMarkup on edited messages.
+    # Reply keyboards must be attached to a newly sent message.
+    if isinstance(reply_markup, ReplyKeyboardMarkup):
+        sent = await message.answer(text, reply_markup=reply_markup)
+        CHAT_PANEL_IDS[user_id] = sent.message_id
+        return sent
+
     panel_id = CHAT_PANEL_IDS.get(user_id)
     if panel_id:
         try:
@@ -53,6 +60,9 @@ async def show_chat_panel(message: Message, user_id: int, text: str, reply_marku
 
 
 async def edit_or_send(message: Message, text: str, reply_markup=None) -> Message:
+    # A reply keyboard cannot be attached to editMessageText.
+    if isinstance(reply_markup, ReplyKeyboardMarkup):
+        return await message.answer(text, reply_markup=reply_markup)
     try:
         return await message.edit_text(text, reply_markup=reply_markup)
     except TelegramBadRequest as exc:
