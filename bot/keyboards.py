@@ -25,7 +25,8 @@ def main_menu(language: str) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=labels[0]), KeyboardButton(text=labels[1])],
             [KeyboardButton(text=labels[2]), KeyboardButton(text=labels[3])],
             [KeyboardButton(text=labels[4]), KeyboardButton(text=labels[5])],
-            [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],\n            [KeyboardButton(text=labels[8])],
+            [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],
+            [KeyboardButton(text=labels[8])],
         ],
         resize_keyboard=True,
         input_field_placeholder={
