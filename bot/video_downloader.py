@@ -42,18 +42,30 @@ def validate_video_url(url: str) -> str:
 
 
 def _write_youtube_cookies(temp_dir: str) -> str | None:
-    """Decode an optional Netscape cookies file from a base64 environment secret."""
-    encoded = os.getenv("YOUTUBE_COOKIES_BASE64", "").strip()
-    if not encoded:
-        return None
-    try:
-        raw = base64.b64decode(encoded, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise RuntimeError("YOUTUBE_COOKIES_BASE64 noto‘g‘ri Base64 formatida.") from exc
+    """Copy a Netscape cookies file into the per-download temporary directory."""
+    configured_path = os.getenv("YOUTUBE_COOKIES_PATH", "").strip()
+    candidates = [Path(configured_path)] if configured_path else [
+        Path.cwd() / "www.youtube.com_cookies.txt",
+        Path(__file__).resolve().parent.parent / "www.youtube.com_cookies.txt",
+    ]
+    source = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if source is None:
+        # Retain support for the previous Base64 environment-variable setup.
+        encoded = os.getenv("YOUTUBE_COOKIES_BASE64", "").strip()
+        if not encoded:
+            return None
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise RuntimeError("YOUTUBE_COOKIES_BASE64 noto‘g‘ri Base64 formatida.") from exc
+    else:
+        raw = source.read_bytes()
+
     if not raw or len(raw) > MAX_COOKIES_BYTES:
         raise RuntimeError("YouTube cookies fayli bo‘sh yoki 1 MB dan katta.")
     if not raw.startswith((b"# Netscape HTTP Cookie File", b"# HTTP Cookie File")):
         raise RuntimeError("YouTube cookies Netscape formatida bo‘lishi kerak.")
+
     cookie_path = Path(temp_dir) / "youtube-cookies.txt"
     cookie_path.write_bytes(raw)
     try:
@@ -61,7 +73,6 @@ def _write_youtube_cookies(temp_dir: str) -> str | None:
     except OSError:
         logger.warning("Could not restrict permissions on temporary YouTube cookies file")
     return str(cookie_path)
-
 
 def download_video(url: str, quality: str = "1080", max_bytes: int = MAX_DOWNLOAD_BYTES) -> str:
     safe_url = validate_video_url(url)
