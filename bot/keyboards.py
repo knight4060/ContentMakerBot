@@ -12,9 +12,9 @@ LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[[
 ]])
 
 MENU_LABELS = {
-    "uz": ["🎁 Video yuklash", "🎬 AI video tahlili", "❄️ Hashtag + Description", "✨ SEO", "💎 Obunalar", "👥 Referral", "⚙️ Sozlamalar", "🧤 Yordam"],
-    "en": ["🎁 Download video", "🎬 AI video analysis", "❄️ Hashtag + Description", "✨ SEO", "💎 Plans", "👥 Referral", "⚙️ Settings", "🧤 Help"],
-    "ru": ["🎁 Скачать видео", "🎬 AI-анализ видео", "❄️ Хэштеги + описание", "✨ SEO", "💎 Подписка", "👥 Рефералы", "⚙️ Настройки", "🧤 Помощь"],
+    "uz": ["🎁 Video yuklash", "🎬 AI video tahlili", "❄️ Hashtag + Description", "✨ SEO", "💎 Obunalar", "👥 Referral", "⚙️ Sozlamalar", "🧤 Yordam", "🤖 AI bilan maslahat"],
+    "en": ["🎁 Download video", "🎬 AI video analysis", "❄️ Hashtag + Description", "✨ SEO", "💎 Plans", "👥 Referral", "⚙️ Settings", "🧤 Help", "🤖 AI Advisor"],
+    "ru": ["🎁 Скачать видео", "🎬 AI-анализ видео", "❄️ Хэштеги + описание", "✨ SEO", "💎 Подписка", "👥 Рефералы", "⚙️ Настройки", "🧤 Помощь", "🤖 AI-консультант"],
 }
 
 
@@ -25,7 +25,7 @@ def main_menu(language: str) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=labels[0]), KeyboardButton(text=labels[1])],
             [KeyboardButton(text=labels[2]), KeyboardButton(text=labels[3])],
             [KeyboardButton(text=labels[4]), KeyboardButton(text=labels[5])],
-            [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],
+            [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],\n            [KeyboardButton(text=labels[8])],
         ],
         resize_keyboard=True,
         input_field_placeholder={
