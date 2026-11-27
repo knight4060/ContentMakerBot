@@ -69,6 +69,10 @@ class AdminGrantStates(StatesGroup):
     waiting_for_user_id = State()
 
 
+class AdminSponsorStates(StatesGroup):
+    waiting_for_channel = State()
+
+
 TEXTS = {
     "uz": {
         "choose": "🎄 Content Maker’ning qishki mavsumiga xush kelibsiz!\n🌐 Tilni tanlang:",
@@ -411,6 +415,65 @@ async def get_language(user_id: int) -> str:
         return "uz"
 
 
+async def check_sponsor_membership(user_id: int, bot: Bot, sponsors: list[dict]) -> bool:
+    for sponsor in sponsors:
+        try:
+            member = await bot.get_chat_member(int(sponsor["chat_id"]), user_id)
+            status = getattr(member, "status", "")
+            if status in {"left", "kicked"}:
+                return False
+            if status == "restricted" and not bool(getattr(member, "is_member", False)):
+                return False
+        except Exception:
+            logger.exception("Sponsor membership check failed for channel %s", sponsor.get("chat_id"))
+            return False
+    return True
+
+
+def sponsor_join_keyboard(sponsors: list[dict]) -> InlineKeyboardMarkup:
+    rows = []
+    for sponsor in sponsors:
+        username = str(sponsor.get("username") or "").lstrip("@")
+        if username:
+            rows.append([InlineKeyboardButton(
+                text=f"📢 {sponsor['title']}", url=f"https://t.me/{username}"
+            )])
+    rows.append([InlineKeyboardButton(text="✅ Obunani tekshirish", callback_data="sponsor:check")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def send_sponsor_join_prompt(message: Message, sponsors: list[dict]) -> None:
+    await message.answer(
+        "🎁 3 kunlik bepul Creator obunasini olish uchun quyidagi homiy kanallarga obuna bo‘ling. "
+        "Barchasiga obuna bo‘lgach, «Obunani tekshirish» tugmasini bosing.",
+        reply_markup=sponsor_join_keyboard(sponsors),
+    )
+
+
+@router.callback_query(F.data == "sponsor:check")
+async def check_sponsor_join_callback(callback: CallbackQuery, bot: Bot) -> None:
+    if db is None:
+        await callback.answer("Xizmat vaqtincha mavjud emas.", show_alert=True)
+        return
+    sponsors = await db.get_sponsor_channels()
+    if not sponsors:
+        await db.start_trial_if_new(callback.from_user.id)
+        await callback.answer("Tekshiruv talab qilinmaydi.")
+        if callback.message:
+            await callback.message.answer(TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+        return
+    if not await check_sponsor_membership(callback.from_user.id, bot, sponsors):
+        await callback.answer("Hali barcha homiy kanallarga obuna bo‘lmagansiz.", show_alert=True)
+        return
+    await db.start_trial_if_new(callback.from_user.id)
+    await callback.answer("Obuna tasdiqlandi!")
+    if callback.message:
+        await callback.message.answer(
+            "🎉 Rahmat! 3 kunlik Creator sinov muddati faollashtirildi.\n\n" + TEXTS["uz"]["choose"],
+            reply_markup=LANGUAGE_KEYBOARD,
+        )
+
+
 @router.message(CommandStart())
 async def start(message: Message, state: FSMContext) -> None:
     await state.clear()
@@ -421,10 +484,16 @@ async def start(message: Message, state: FSMContext) -> None:
     args = (message.text or "").split(maxsplit=1)
     if len(args) == 2 and args[1].startswith("ref_") and args[1][4:].isdigit():
         await db.add_referral(int(args[1][4:]), user.id)
-    await db.start_trial_if_new(user.id)
     if await db.is_blocked(user.id):
         await message.answer("⛔ Botdan foydalanish cheklangan.")
         return
+    sponsors = await db.get_sponsor_channels()
+    if sponsors:
+        joined = await check_sponsor_membership(user.id, message.bot, sponsors)
+        if not joined:
+            await send_sponsor_join_prompt(message, sponsors)
+            return
+    await db.start_trial_if_new(user.id)
     await message.answer(TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
 
 
@@ -1052,6 +1121,8 @@ async def admin_panel(message: Message) -> None:
         users = await db.get_user_count()
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="➕ Obuna berish", callback_data="admin_grant:start")],
+            [InlineKeyboardButton(text="➕ Homiy qo‘shish", callback_data="admin_sponsor:add")],
+            [InlineKeyboardButton(text="➖ Homiy olib tashlash", callback_data="admin_sponsor:remove")],
             [InlineKeyboardButton(text="📊 Statistika", callback_data="admin_grant:stats")],
         ])
         await message.answer(
@@ -1184,6 +1255,145 @@ async def admin_grant_receive_user_id(message: Message, state: FSMContext) -> No
         f"👤 Foydalanuvchi ID: {raw_id}\nEndi tarifni tanlang:",
         reply_markup=admin_grant_plan_keyboard(),
     )
+
+
+@router.callback_query(F.data.startswith("admin_sponsor:"))
+async def admin_sponsor_actions(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    if callback.from_user.id not in settings.admin_ids:
+        await callback.answer("⛔ Ruxsat yo‘q.", show_alert=True)
+        return
+    if db is None:
+        await callback.answer("Database unavailable.", show_alert=True)
+        return
+    action = (callback.data or "").split(":")
+    if action[1] == "add":
+        await state.clear()
+        await state.set_state(AdminSponsorStates.waiting_for_channel)
+        if callback.message:
+            await callback.message.answer(
+                "Homiy kanalining @username yoki t.me havolasini yuboring. "
+                "Bot o‘sha kanalda administrator bo‘lishi shart."
+            )
+        await callback.answer()
+        return
+    if action[1] == "remove":
+        sponsors = await db.get_sponsor_channels()
+        if not sponsors:
+            await callback.answer("Olib tashlash uchun homiy kanal yo‘q.", show_alert=True)
+            return
+        rows = [[InlineKeyboardButton(
+            text=f"📢 {item['title']}",
+            callback_data=f"admin_sponsor:select_remove:{item['id']}",
+        )] for item in sponsors]
+        rows.append([InlineKeyboardButton(text="❌ Bekor qilish", callback_data="admin_sponsor:cancel")])
+        if callback.message:
+            await callback.message.answer("Olib tashlanadigan homiy kanalni tanlang:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+        return
+    if action[1] == "select_remove" and len(action) == 3:
+        sponsors = await db.get_sponsor_channels()
+        selected = next((item for item in sponsors if str(item["id"]) == action[2]), None)
+        if not selected:
+            await callback.answer("Kanal topilmadi.", show_alert=True)
+            return
+        await state.update_data(sponsor_remove_id=action[2], sponsor_remove_title=selected["title"])
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Ha, olib tashlash", callback_data="admin_sponsor:confirm_remove"),
+            InlineKeyboardButton(text="❌ Yo‘q", callback_data="admin_sponsor:cancel"),
+        ]])
+        if callback.message:
+            await callback.message.answer(
+                f"⚠️ «{selected['title']}» kanalini homiylar ro‘yxatidan olib tashlaysizmi?",
+                reply_markup=keyboard,
+            )
+        await callback.answer()
+        return
+    if action[1] == "confirm_remove":
+        data = await state.get_data()
+        sponsor_id = data.get("sponsor_remove_id")
+        if not sponsor_id:
+            await callback.answer("Tanlov muddati tugagan. Qaytadan urinib ko‘ring.", show_alert=True)
+            return
+        try:
+            await db.remove_sponsor_channel(str(sponsor_id))
+            title = data.get("sponsor_remove_title", "Kanal")
+            await state.clear()
+            if callback.message:
+                await callback.message.answer(f"✅ «{title}» homiylar ro‘yxatidan olib tashlandi.")
+        except Exception:
+            logger.exception("Could not remove sponsor channel")
+            await callback.answer("Kanalni olib tashlab bo‘lmadi.", show_alert=True)
+            return
+        await callback.answer("Olib tashlandi.")
+        return
+    if action[1] == "confirm_add":
+        data = await state.get_data()
+        pending = data.get("sponsor_pending")
+        if not pending:
+            await callback.answer("Kanal ma’lumoti topilmadi. Qaytadan boshlang.", show_alert=True)
+            return
+        try:
+            await db.add_sponsor_channel(
+                int(pending["chat_id"]), str(pending["title"]), str(pending["username"])
+            )
+            await state.clear()
+            if callback.message:
+                await callback.message.answer(f"✅ «{pending['title']}» homiy kanali qo‘shildi.")
+        except Exception:
+            logger.exception("Could not add sponsor channel")
+            await callback.answer("Homiy kanalni saqlab bo‘lmadi.", show_alert=True)
+            return
+        await callback.answer("Qo‘shildi.")
+        return
+    if action[1] == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.answer("Amal bekor qilindi.")
+        await callback.answer()
+        return
+    await callback.answer("Noma’lum amal.", show_alert=True)
+
+
+@router.message(AdminSponsorStates.waiting_for_channel, F.text)
+async def admin_receive_sponsor_channel(message: Message, state: FSMContext, bot: Bot) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids:
+        await state.clear()
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    raw = (message.text or "").strip()
+    if raw.startswith("https://t.me/"):
+        raw = "@" + raw.rstrip("/").split("/")[-1].split("?")[0]
+    if not raw.startswith("@") or len(raw) < 3 or " " in raw:
+        await message.answer("Iltimos, ommaviy kanal @username yoki https://t.me/username ko‘rinishida yuboring.")
+        return
+    try:
+        chat = await bot.get_chat(raw)
+        if getattr(chat, "type", None) != "channel":
+            await message.answer("Faqat Telegram kanalini qo‘shish mumkin, guruh yoki bot emas.")
+            return
+        username = getattr(chat, "username", None)
+        if not username:
+            await message.answer("Bu kanalning ochiq username'i yo‘q. Iltimos, ommaviy kanal yuboring.")
+            return
+        bot_member = await bot.get_chat_member(chat.id, bot.id)
+        if getattr(bot_member, "status", "") not in {"administrator", "creator"}:
+            await message.answer("Bot bu kanalda administrator emas. Avval botni kanalga admin qiling.")
+            return
+        pending = {"chat_id": int(chat.id), "title": str(chat.title or username), "username": username}
+        await state.update_data(sponsor_pending=pending)
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Tasdiqlash", callback_data="admin_sponsor:confirm_add"),
+            InlineKeyboardButton(text="❌ Bekor qilish", callback_data="admin_sponsor:cancel"),
+        ]])
+        await message.answer(
+            f"Quyidagi homiy kanalni qo‘shishni tasdiqlaysizmi?\n\n"
+            f"📢 Nomi: {pending['title']}\n🔗 @{username}\n\n"
+            "Eslatma: foydalanuvchilar 3 kunlik bepul sinov obunasini olish uchun shu kanalga ham a’zo bo‘lishi kerak.",
+            reply_markup=keyboard,
+        )
+    except Exception:
+        logger.exception("Could not resolve sponsor channel %s", raw)
+        await message.answer("Kanal topilmadi yoki bot uni tekshira olmadi. Username va botning admin huquqini tekshiring.")
 
 
 @router.message(Command("block"))
