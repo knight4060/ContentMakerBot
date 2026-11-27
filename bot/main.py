@@ -841,7 +841,7 @@ async def answer_advisor(message: Message, state: FSMContext, language: str) -> 
     history.append({"role": "user", "parts": [{"text": (message.text or "")[:3000]}]})
     try:
         def generate():
-            client = genai.Client(\n                api_key=settings.gemini_api_key,\n                http_options=types.HttpOptions(api_version="v1beta"),\n            )
+            client = genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(api_version="v1beta"))
             try:
                 chat = client.chats.create(
                     model=settings.gemini_model,
