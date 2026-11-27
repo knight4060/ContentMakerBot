@@ -752,16 +752,31 @@ async def show_subscriptions(message: Message) -> None:
     user_id = message.from_user.id
     subscription = await db.get_active_subscription(user_id)
     plan, limit, _, _ = await get_ai_entitlement(user_id)
+    trial_info = await db.get_trial_info(user_id)
+    usage = await db.get_usage(user_id)
+    used = int(usage.get("analyses_used", 0))
+    bonus_total = await db.get_total_bonus_used(user_id)
+    referral_counts = await db.get_referral_counts(user_id)
+    remaining = max(0, limit - used) if plan != "free" else max(0, 1 - used)
+    if plan == "creator_trial":
+        plan_label = "Creator sinov muddati"
+    else:
+        plan_label = {"starter": "Starter", "creator": "Creator", "ultimate": "Ultimate", "free": "Bepul"} .get(plan, plan.title())
     text = (
-        "💎 OBUNALAR (30 kun)\\n"
-        "Starter — 8 999 so‘m / 89 Stars · 3 AI amal/kun\\n"
-        "Creator — 19 999 so‘m / 199 Stars · 10 AI amal/kun\\n"
-        "Ultimate — 35 999 so‘m / 359 Stars · 30 AI amal/kun\\n\\n"
-        f"Joriy reja: {plan} · Kunlik limit: {limit}\\n"
-        "To‘lov Telegram Stars orqali amalga oshiriladi."
+        "💎 OBUNA TARIFLARI · 30 KUN\n\n"
+        "🥉 Starter — 89 ⭐\n   8 999 so‘m · 3 AI/kun\n\n"
+        "🥈 Creator — 199 ⭐\n   19 999 so‘m · 10 AI/kun\n\n"
+        "🥇 Ultimate — 359 ⭐\n   35 999 so‘m · 30 AI/kun\n\n"
+        f"📌 Joriy tarif: {plan_label}\n"
+        f"⚡ Bugun ishlatilgan: {used}\n"
+        f"🎯 Bugun qolgan: {remaining}\n"
+        f"👥 Takliflar: {referral_counts['qualified']} ta muvaffaqiyatli\n"
+        "💳 To‘lov faqat Telegram Stars orqali amalga oshadi."
     )
     if subscription:
-        text += f"\\nAmal qilish muddati: {str(subscription.get('expires_at', ''))[:10]}"
+        text += f"\n📅 Tugash sanasi: {str(subscription.get('expires_at', ''))[:10]}"
+    elif plan == "creator_trial" and trial_info.get("trial_ends_at"):
+        text += f"\n🎁 Sinov muddati tugaydi: {str(trial_info['trial_ends_at'])[:10]}"
     await message.answer(text, reply_markup=subscription_keyboard())
 
 
@@ -831,11 +846,17 @@ async def referral_info(message: Message, bot: Bot) -> None:
     me = await bot.get_me()
     counts = await db.get_referral_counts(message.from_user.id)
     link = f"https://t.me/{me.username}?start=ref_{message.from_user.id}"
-    await message.answer(
-        f"👥 Referral tizimi\\nHavolangiz: {link}\\n"
-        f"Faol takliflar: {counts['qualified']} · Kutilmoqda: {counts['pending']}\\n"
-        "Do‘stingiz havola orqali kirib, birinchi AI amalini bajarsa, sizga +1 bonus AI imkoniyati beriladi."
+    text = (
+        "👥 DO‘STLARINGIZNI TAKLIF QILING\n\n"
+        f"🔗 Shaxsiy havola:\n{link}\n\n"
+        f"✅ Muvaffaqiyatli: {counts['qualified']}\n"
+        f"⏳ Kutilmoqda: {counts['pending']}\n\n"
+        "Do‘stingiz havola orqali kirib, birinchi AI natijasini olsa, sizga +1 bonus AI imkoniyati beriladi."
     )
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔗 Havolani nusxalash", copy_text=CopyTextButton(text=link))],
+        [InlineKeyboardButton(text="💎 Obunalarni ko‘rish", callback_data="open:plans")],
+    ]))
 
 
 @router.message(Command("terms"))
@@ -1044,7 +1065,7 @@ async def menu_router(message: Message, state: FSMContext) -> None:
         return
     language = await get_language(message.from_user.id)
     labels = MENU_LABELS[language]
-    actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "settings", "help")))
+    actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "plans", "referral", "settings", "help")))
     action = actions.get(message.text)
     if action is None:
         await message.answer(TEXTS[language]["unknown"], reply_markup=main_menu(language))
@@ -1064,6 +1085,12 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
         await message.answer(TEXTS[language]["analysis"], reply_markup=main_menu(language))
+        return
+    if action == "plans":
+        await show_subscriptions(message)
+        return
+    if action == "referral":
+        await referral_info(message, message.bot)
         return
     if action == "settings":
         await message.answer("⚙️ Sozlamalar:", reply_markup=settings_keyboard())
