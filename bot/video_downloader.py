@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import ipaddress
 import os
 import shutil
@@ -16,7 +18,9 @@ ALLOWED_HOSTS = {
     "twitter.com", "reddit.com", "v.redd.it",
 }
 MAX_DOWNLOAD_BYTES = 49 * 1024 * 1024
+MAX_COOKIES_BYTES = 1024 * 1024
 logger = logging.getLogger(__name__)
+
 
 def validate_video_url(url: str) -> str:
     value = url.strip()
@@ -36,11 +40,35 @@ def validate_video_url(url: str) -> str:
         raise ValueError("Bu platforma hozircha qo‘llab-quvvatlanmaydi.")
     return value
 
-def download_video(url: str, quality: str = '1080', max_bytes: int = MAX_DOWNLOAD_BYTES) -> str:
+
+def _write_youtube_cookies(temp_dir: str) -> str | None:
+    """Decode an optional Netscape cookies file from a base64 environment secret."""
+    encoded = os.getenv("YOUTUBE_COOKIES_BASE64", "").strip()
+    if not encoded:
+        return None
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise RuntimeError("YOUTUBE_COOKIES_BASE64 noto‘g‘ri Base64 formatida.") from exc
+    if not raw or len(raw) > MAX_COOKIES_BYTES:
+        raise RuntimeError("YouTube cookies fayli bo‘sh yoki 1 MB dan katta.")
+    if not raw.startswith((b"# Netscape HTTP Cookie File", b"# HTTP Cookie File")):
+        raise RuntimeError("YouTube cookies Netscape formatida bo‘lishi kerak.")
+    cookie_path = Path(temp_dir) / "youtube-cookies.txt"
+    cookie_path.write_bytes(raw)
+    try:
+        cookie_path.chmod(0o600)
+    except OSError:
+        logger.warning("Could not restrict permissions on temporary YouTube cookies file")
+    return str(cookie_path)
+
+
+def download_video(url: str, quality: str = "1080", max_bytes: int = MAX_DOWNLOAD_BYTES) -> str:
     safe_url = validate_video_url(url)
     if quality not in {"1080", "best"}:
         raise ValueError("Noto‘g‘ri sifat tanlandi.")
     temp_dir = tempfile.mkdtemp(prefix="contentmaker_download_")
+    cookie_path = None
     has_ffmpeg = shutil.which("ffmpeg") is not None
     if has_ffmpeg:
         fmt = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" if quality == "1080" else "bestvideo+bestaudio/best"
@@ -54,7 +82,14 @@ def download_video(url: str, quality: str = '1080', max_bytes: int = MAX_DOWNLOA
         "socket_timeout": 20, "retries": 2, "fragment_retries": 2,
         "quiet": True, "no_warnings": False, "restrictfilenames": True, "overwrites": False,
     }
+    hostname = (urlparse(safe_url).hostname or "").lower().rstrip(".")
+    is_youtube = hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname == "youtu.be"
     try:
+        if is_youtube:
+            cookie_path = _write_youtube_cookies(temp_dir)
+            if cookie_path:
+                options["cookiefile"] = cookie_path
+                logger.info("YouTube cookies configured for this download")
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(safe_url, download=True)
             if not info or info.get("_type") == "playlist" or info.get("is_live"):
@@ -62,15 +97,26 @@ def download_video(url: str, quality: str = '1080', max_bytes: int = MAX_DOWNLOA
             files = [p for p in Path(temp_dir).glob("*") if p.is_file() and p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}]
             if not files:
                 prepared = Path(ydl.prepare_filename(info))
-                if prepared.exists(): files = [prepared]
-            if not files: raise RuntimeError('Yuklangan video fayli topilmadi.')
+                if prepared.exists():
+                    files = [prepared]
+            if not files:
+                raise RuntimeError("Yuklangan video fayli topilmadi.")
             result = max(files, key=lambda p: p.stat().st_size)
-            if result.stat().st_size > max_bytes: raise ValueError("Video 49 MB limitidan oshdi.")
+            if result.stat().st_size > max_bytes:
+                raise ValueError("Video 49 MB limitidan oshdi.")
             return str(result)
     except Exception as exc:
         logger.exception("yt-dlp download failed: %s", exc)
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
+    finally:
+        # Keep cookies only for the duration of yt-dlp; never leave them beside the downloaded video.
+        if cookie_path:
+            try:
+                Path(cookie_path).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove temporary YouTube cookies file")
+
 
 def cleanup_download(path: str) -> None:
     shutil.rmtree(str(Path(path).parent), ignore_errors=True)
