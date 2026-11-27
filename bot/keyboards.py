@@ -6,15 +6,15 @@ from aiogram.types import (
 )
 
 LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[[
-    InlineKeyboardButton(text="O‘zbekcha", callback_data="lang:uz"),
-    InlineKeyboardButton(text="English", callback_data="lang:en"),
-    InlineKeyboardButton(text="Русский", callback_data="lang:ru"),
+    InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="lang:uz"),
+    InlineKeyboardButton(text="🇬🇧 English", callback_data="lang:en"),
+    InlineKeyboardButton(text="🇷🇺 Русский", callback_data="lang:ru"),
 ]])
 
 MENU_LABELS = {
-    "uz": ["Video yuklash", "AI video tahlili", "Hashtag + Description", "SEO", "Sozlamalar", "Yordam"],
-    "en": ["Download video", "AI video analysis", "Hashtag + Description", "SEO", "Settings", "Help"],
-    "ru": ["Скачать видео", "AI-анализ видео", "Хэштеги + описание", "SEO", "Настройки", "Помощь"],
+    "uz": ["📥 Video yuklash", "🎬 AI video tahlili", "🏷️ Hashtag + Description", "🔎 SEO", "⚙️ Sozlamalar", "❓ Yordam"],
+    "en": ["📥 Download video", "🎬 AI video analysis", "🏷️ Hashtag + Description", "🔎 SEO", "⚙️ Settings", "❓ Help"],
+    "ru": ["📥 Скачать видео", "🎬 AI-анализ видео", "🏷️ Хэштеги + описание", "🔎 SEO", "⚙️ Настройки", "❓ Помощь"],
 }
 
 
@@ -28,8 +28,8 @@ def main_menu(language: str) -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder={
-            "uz": "Kerakli bo‘limni tanlang",
-            "en": "Choose an option",
-            "ru": "Выберите раздел",
-        }.get(language, "Kerakli bo‘limni tanlang"),
+            "uz": "👇 Kerakli bo‘limni tanlang",
+            "en": "👇 Choose an option",
+            "ru": "👇 Выберите раздел",
+        }.get(language, "👇 Kerakli bo‘limni tanlang"),
     )
