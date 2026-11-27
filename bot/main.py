@@ -31,45 +31,33 @@ db: Database | None = None
 logger = logging.getLogger(__name__)
 REPORT_AUDIO_CACHE: dict[str, dict[str, object]] = {}
 
-# One reusable editable text panel per user chat.
+# Track the latest bot panel so navigation replaces it with a fresh message.
 CHAT_PANEL_IDS: dict[int, int] = {}
 
 
-async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
-    # Telegram only permits InlineKeyboardMarkup on edited messages.
-    # Reply keyboards must be attached to a newly sent message.
-    if isinstance(reply_markup, ReplyKeyboardMarkup):
-        sent = await message.answer(text, reply_markup=reply_markup)
-        CHAT_PANEL_IDS[user_id] = sent.message_id
-        return sent
+async def delete_message_safely(bot: Bot, chat_id: int, message_id: int) -> None:
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except TelegramBadRequest as exc:
+        # The message may already be deleted or too old to remove.
+        logger.debug("Could not delete previous panel %s: %s", message_id, exc)
 
-    panel_id = CHAT_PANEL_IDS.get(user_id)
-    if panel_id:
-        try:
-            return await message.bot.edit_message_text(
-                chat_id=message.chat.id, message_id=panel_id, text=text,
-                reply_markup=reply_markup,
-            )
-        except TelegramBadRequest as exc:
-            if "message is not modified" in str(exc).lower():
-                return message
-            logger.debug("Saved panel edit failed; sending replacement: %s", exc)
+
+async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
+    previous_id = CHAT_PANEL_IDS.get(user_id)
+    if previous_id:
+        await delete_message_safely(message.bot, message.chat.id, previous_id)
     sent = await message.answer(text, reply_markup=reply_markup)
     CHAT_PANEL_IDS[user_id] = sent.message_id
     return sent
 
 
 async def edit_or_send(message: Message, text: str, reply_markup=None) -> Message:
-    # A reply keyboard cannot be attached to editMessageText.
-    if isinstance(reply_markup, ReplyKeyboardMarkup):
-        return await message.answer(text, reply_markup=reply_markup)
-    try:
-        return await message.edit_text(text, reply_markup=reply_markup)
-    except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc).lower():
-            return message
-        logger.debug("Message edit failed; sending replacement: %s", exc)
-        return await message.answer(text, reply_markup=reply_markup)
+    # Replace the old bot message instead of editing it.
+    await delete_message_safely(message.bot, message.chat.id, message.message_id)
+    sent = await message.answer(text, reply_markup=reply_markup)
+    CHAT_PANEL_IDS[message.chat.id] = sent.message_id
+    return sent
 
 
 
@@ -279,7 +267,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
             except Exception:
                 logger.exception("Could not save generated content history")
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
-        await status.edit_text(
+        await edit_or_send(status, 
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
             parse_mode="HTML",
             reply_markup=content_result_keyboard(caption, hashtags, language),
@@ -287,7 +275,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
         await state.set_state(None)
     except Exception:
         logger.exception("Content generation failed")
-        await status.edit_text(CONTENT_FLOW_TEXT[language]["failed"])
+        await edit_or_send(status, CONTENT_FLOW_TEXT[language]["failed"])
 
 
 @router.callback_query(F.data.startswith("content_platform:"))
@@ -395,11 +383,11 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
         ]])
-        await status.edit_text(html.escape(result), parse_mode="HTML", reply_markup=keyboard)
+        await edit_or_send(status, html.escape(result), parse_mode="HTML", reply_markup=keyboard)
         await state.set_state(None)
     except Exception:
         logger.exception("SEO generation failed")
-        await status.edit_text(SEO_FLOW_TEXT[language]["failed"])
+        await edit_or_send(status, SEO_FLOW_TEXT[language]["failed"])
 
 
 @router.callback_query(F.data.startswith("seo_platform:"))
@@ -570,7 +558,6 @@ async def save_language(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     if callback.message:
         await edit_or_send(callback.message, TEXTS[language]["saved"], reply_markup=main_menu(language))
-        CHAT_PANEL_IDS[user.id] = callback.message.message_id
     await callback.answer()
 
 
@@ -611,10 +598,10 @@ async def process_video_download(callback: CallbackQuery, state: FSMContext, bot
         await bot.send_video(chat_id=callback.from_user.id, video=FSInputFile(file_path), supports_streaming=True, caption="📥 Content Maker orqali yuklandi")
         await status.delete()
     except ValueError as exc:
-        await status.edit_text(f"⚠️ {html.escape(str(exc))}", parse_mode="HTML")
+        await edit_or_send(status, f"⚠️ {html.escape(str(exc))}", parse_mode="HTML")
     except Exception:
         logger.exception("Video link download failed")
-        await status.edit_text("❌ Video yuklanmadi. Havola ochiq ekanini tekshiring yoki boshqa havola yuboring." if language == "uz" else "❌ Download failed. Check that the link is public, or try another link." if language == "en" else "❌ Не удалось скачать видео. Проверьте публичный доступ к ссылке.")
+        await edit_or_send(status, "❌ Video yuklanmadi. Havola ochiq ekanini tekshiring yoki boshqa havola yuboring." if language == "uz" else "❌ Download failed. Check that the link is public, or try another link." if language == "en" else "❌ Не удалось скачать видео. Проверьте публичный доступ к ссылке.")
     finally:
         if file_path:
             await asyncio.to_thread(cleanup_download, file_path)
@@ -693,7 +680,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         }
         if len(REPORT_AUDIO_CACHE) > 2000:
             REPORT_AUDIO_CACHE.pop(next(iter(REPORT_AUDIO_CACHE)), None)
-        await status.edit_text(
+        await edit_or_send(status, 
             format_report_for_telegram(chunks[0]),
             parse_mode="HTML",
             reply_markup=audio_button(token, language),
@@ -703,7 +690,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         await state.clear()
     except Exception:
         logger.exception("Gemini video analysis failed")
-        await status.edit_text(TEXTS[language]["analysis_failed"])
+        await edit_or_send(status, TEXTS[language]["analysis_failed"])
     finally:
         if temp_path and os.path.exists(temp_path):
             os.unlink(temp_path)
@@ -761,7 +748,7 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
     except Exception:
         logger.exception("Gemini TTS generation failed")
         if status:
-            await status.edit_text("❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
+            await edit_or_send(status, "❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
         else:
             await bot.send_message(chat_id, "❌ Audio yaratilmadi. Birozdan so‘ng qayta urinib ko‘ring.")
     finally:
@@ -929,10 +916,8 @@ async def open_bot_section(callback: CallbackQuery, bot: Bot) -> None:
     elif section == "terms" and callback.message:
         language = await get_language(callback.from_user.id)
         await edit_or_send(callback.message, payment_terms_text(language))
-        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     elif section == "paysupport" and callback.message:
         await edit_or_send(callback.message, "💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
-        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     await callback.answer()
 
 
@@ -1011,7 +996,6 @@ async def show_my_plan_callback(callback: CallbackQuery) -> None:
         return
     body = await build_my_plan_text(callback.from_user.id)
     await edit_or_send(callback.message, body, reply_markup=subscription_keyboard())
-    CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     await callback.answer()
 
 
@@ -1635,7 +1619,6 @@ async def settings_actions(callback: CallbackQuery) -> None:
         if action == "language":
             language = await get_language(user_id)
             await edit_or_send(callback.message, TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
-            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "platform":
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="Instagram", callback_data="set_platform:instagram")],
@@ -1644,21 +1627,17 @@ async def settings_actions(callback: CallbackQuery) -> None:
                 [InlineKeyboardButton(text="Pinterest", callback_data="set_platform:pinterest")],
             ])
             await edit_or_send(callback.message, "Standart platformani tanlang:", reply_markup=keyboard)
-            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "notifications":
             current = await db.get_user_settings(user_id)
             enabled = not bool(current.get("notifications_enabled", True))
             await db.update_user_settings(user_id, notifications_enabled=enabled)
             await edit_or_send(callback.message, "🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
-            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "stats":
             usage = await db.get_usage(user_id)
             await edit_or_send(callback.message, f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
-            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "history":
             rows = await db.get_recent_analyses(user_id, 5)
             await edit_or_send(callback.message, "\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
-            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         await callback.answer()
     except Exception:
         logger.exception("Settings action failed")
