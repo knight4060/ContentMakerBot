@@ -221,6 +221,10 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
         )
         if message.from_user and db is not None:
             await record_ai_use(message.from_user.id, quota_bonus)
+            try:
+                await db.save_ai_analysis(message.from_user.id, "hashtag_description", platform, output_language, f"{caption}\n\n{hashtags}")
+            except Exception:
+                logger.exception("Could not save generated content history")
         await state.update_data(content_caption=caption, content_hashtags=hashtags)
         await status.edit_text(
             CONTENT_FLOW_TEXT[language]["result"].format(caption=html.escape(caption), hashtags=html.escape(hashtags)),
@@ -330,6 +334,10 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
         )
         if message.from_user and db is not None:
             await record_ai_use(message.from_user.id, quota_bonus)
+            try:
+                await db.save_ai_analysis(message.from_user.id, "seo", platform, output_language, result)
+            except Exception:
+                logger.exception("Could not save SEO history")
         await state.update_data(seo_result=result)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
@@ -546,6 +554,14 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         if message.from_user and db is not None:
             await record_ai_use(message.from_user.id, quota_bonus)
+            score_match = re.search(r"(?:score|ball|оценка)[^0-9]{0,20}(\d{1,3})\s*/\s*100", report, re.IGNORECASE)
+            try:
+                await db.save_ai_analysis(
+                    message.from_user.id, "video_analysis", "video", language,
+                    report, score=int(score_match.group(1)) if score_match else None,
+                )
+            except Exception:
+                logger.exception("Could not save video analysis history")
         full_report = f"{TEXTS[language]['analysis_done']}\n\n{report}"
         chunks = [full_report[i:i + 3900] for i in range(0, len(full_report), 3900)]
         token = uuid.uuid4().hex
