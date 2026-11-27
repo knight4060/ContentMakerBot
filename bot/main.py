@@ -14,7 +14,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BufferedInputFile, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
+from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
 from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
@@ -30,6 +30,37 @@ router = Router()
 db: Database | None = None
 logger = logging.getLogger(__name__)
 REPORT_AUDIO_CACHE: dict[str, dict[str, object]] = {}
+
+# One reusable editable text panel per user chat.
+CHAT_PANEL_IDS: dict[int, int] = {}
+
+
+async def show_chat_panel(message: Message, user_id: int, text: str, reply_markup=None) -> Message:
+    panel_id = CHAT_PANEL_IDS.get(user_id)
+    if panel_id:
+        try:
+            return await message.bot.edit_message_text(
+                chat_id=message.chat.id, message_id=panel_id, text=text,
+                reply_markup=reply_markup,
+            )
+        except TelegramBadRequest as exc:
+            if "message is not modified" in str(exc).lower():
+                return message
+            logger.debug("Saved panel edit failed; sending replacement: %s", exc)
+    sent = await message.answer(text, reply_markup=reply_markup)
+    CHAT_PANEL_IDS[user_id] = sent.message_id
+    return sent
+
+
+async def edit_or_send(message: Message, text: str, reply_markup=None) -> Message:
+    try:
+        return await message.edit_text(text, reply_markup=reply_markup)
+    except TelegramBadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            return message
+        logger.debug("Message edit failed; sending replacement: %s", exc)
+        return await message.answer(text, reply_markup=reply_markup)
+
 
 
 def format_report_for_telegram(report: str) -> str:
@@ -498,7 +529,7 @@ async def start(message: Message, state: FSMContext) -> None:
             await send_sponsor_join_prompt(message, sponsors)
             return
     await db.start_trial_if_new(user.id)
-    await message.answer(TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+    await show_chat_panel(message, user.id, TEXTS["uz"]["choose"], reply_markup=LANGUAGE_KEYBOARD)
 
 
 @router.message(Command("language"))
@@ -528,7 +559,8 @@ async def save_language(callback: CallbackQuery, state: FSMContext) -> None:
     await db.set_language(user.id, language)
     await state.clear()
     if callback.message:
-        await callback.message.answer(TEXTS[language]["saved"], reply_markup=main_menu(language))
+        await edit_or_send(callback.message, TEXTS[language]["saved"], reply_markup=main_menu(language))
+        CHAT_PANEL_IDS[user.id] = callback.message.message_id
     await callback.answer()
 
 
@@ -819,6 +851,7 @@ def subscription_keyboard() -> InlineKeyboardMarkup:
             text=f"{info['label']} — {info['stars']} Stars / 30 kun",
             callback_data=f"buy_plan:{plan}",
         )])
+    rows.append([InlineKeyboardButton(text="📌 Tarifimni ko‘rish", callback_data="plan:current")])
     rows.append([
         InlineKeyboardButton(text="📜 Shartlar", callback_data="open:terms"),
         InlineKeyboardButton(text="💬 To‘lov yordami", callback_data="open:paysupport"),
@@ -885,15 +918,17 @@ async def open_bot_section(callback: CallbackQuery, bot: Bot) -> None:
         await show_subscriptions(callback.message)
     elif section == "terms" and callback.message:
         language = await get_language(callback.from_user.id)
-        await callback.message.answer(payment_terms_text(language))
+        await edit_or_send(callback.message, payment_terms_text(language))
+        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     elif section == "paysupport" and callback.message:
-        await callback.message.answer("💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
+        await edit_or_send(callback.message, "💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
+        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     await callback.answer()
 
 
 @router.message(Command("subscribe"))
 async def show_subscriptions(message: Message) -> None:
-    if db is None:
+    if db is None or message.from_user is None:
         return
     user_id = message.from_user.id
     subscription = await db.get_active_subscription(user_id)
@@ -923,7 +958,51 @@ async def show_subscriptions(message: Message) -> None:
         text += f"\n📅 Tugash sanasi: {str(subscription.get('expires_at', ''))[:10]}"
     elif plan == "creator_trial" and trial_info.get("trial_ends_at"):
         text += f"\n🎁 Sinov muddati tugaydi: {str(trial_info['trial_ends_at'])[:10]}"
-    await message.answer(text, reply_markup=subscription_keyboard())
+    await show_chat_panel(message, user_id, text, reply_markup=subscription_keyboard())
+
+
+async def build_my_plan_text(user_id: int) -> str:
+    if db is None:
+        return "Ma’lumotlar bazasi vaqtincha mavjud emas."
+    subscription = await db.get_active_subscription(user_id)
+    plan, limit, _, _ = await get_ai_entitlement(user_id)
+    usage = await db.get_usage(user_id)
+    used = int(usage.get("analyses_used", 0))
+    remaining = max(0, limit - used) if plan != "free" else max(0, 1 - used)
+    labels = {"starter": "Starter", "creator": "Creator", "ultimate": "Ultimate",
+              "creator_trial": "Creator — 3 kunlik sinov", "free": "Bepul"}
+    body = (
+        "📌 SIZNING TARIFINGIZ\n\n"
+        f"💎 Tarif: {labels.get(plan, plan.title())}\n"
+        f"⚡ Bugun ishlatilgan: {used} ta\n"
+        f"🎯 Bugun qolgan: {remaining} ta"
+    )
+    if subscription:
+        body += f"\n📅 Tugash sanasi: {str(subscription.get('expires_at', ''))[:10]}"
+    elif plan == "creator_trial":
+        trial = await db.get_trial_info(user_id)
+        if trial.get("trial_ends_at"):
+            body += f"\n🎁 Sinov tugaydi: {str(trial['trial_ends_at'])[:10]}"
+    return body
+
+
+@router.message(Command("tarifim"))
+async def show_my_plan(message: Message) -> None:
+    if message.from_user is None:
+        return
+    body = await build_my_plan_text(message.from_user.id)
+    await show_chat_panel(message, message.from_user.id, body, reply_markup=subscription_keyboard())
+
+
+@router.callback_query(F.data == "plan:current")
+async def show_my_plan_callback(callback: CallbackQuery) -> None:
+    if callback.message is None:
+        await callback.answer()
+        return
+    body = await build_my_plan_text(callback.from_user.id)
+    await edit_or_send(callback.message, body, reply_markup=subscription_keyboard())
+    CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("buy_plan:"))
@@ -1545,7 +1624,8 @@ async def settings_actions(callback: CallbackQuery) -> None:
     try:
         if action == "language":
             language = await get_language(user_id)
-            await callback.message.answer(TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+            await edit_or_send(callback.message, TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "platform":
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="Instagram", callback_data="set_platform:instagram")],
@@ -1553,18 +1633,22 @@ async def settings_actions(callback: CallbackQuery) -> None:
                 [InlineKeyboardButton(text="TikTok", callback_data="set_platform:tiktok")],
                 [InlineKeyboardButton(text="Pinterest", callback_data="set_platform:pinterest")],
             ])
-            await callback.message.answer("Standart platformani tanlang:", reply_markup=keyboard)
+            await edit_or_send(callback.message, "Standart platformani tanlang:", reply_markup=keyboard)
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "notifications":
             current = await db.get_user_settings(user_id)
             enabled = not bool(current.get("notifications_enabled", True))
             await db.update_user_settings(user_id, notifications_enabled=enabled)
-            await callback.message.answer("🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
+            await edit_or_send(callback.message, "🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "stats":
             usage = await db.get_usage(user_id)
-            await callback.message.answer(f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
+            await edit_or_send(callback.message, f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "history":
             rows = await db.get_recent_analyses(user_id, 5)
-            await callback.message.answer("\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
+            await edit_or_send(callback.message, "\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         await callback.answer()
     except Exception:
         logger.exception("Settings action failed")
@@ -1595,23 +1679,23 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     actions = dict(zip(labels, ("video", "analysis", "hashtags", "seo", "plans", "referral", "settings", "help")))
     action = actions.get(message.text)
     if action is None:
-        await message.answer(TEXTS[language]["unknown"], reply_markup=main_menu(language))
+        await show_chat_panel(message, message.from_user.id, TEXTS[language]["unknown"], reply_markup=main_menu(language))
         return
     if action == "hashtags":
         await state.clear()
-        await message.answer(CONTENT_FLOW_TEXT[language]["choose_platform"], reply_markup=content_platform_keyboard())
+        await show_chat_panel(message, message.from_user.id, CONTENT_FLOW_TEXT[language]["choose_platform"], reply_markup=content_platform_keyboard())
         return
     if action == "seo":
         await state.clear()
-        await message.answer(SEO_FLOW_TEXT[language]["platform"], reply_markup=seo_platform_keyboard())
+        await show_chat_panel(message, message.from_user.id, SEO_FLOW_TEXT[language]["platform"], reply_markup=seo_platform_keyboard())
         return
     if action == "video":
         await state.set_state(DownloaderStates.waiting_for_url)
-        await message.answer(TEXTS[language]["video"], reply_markup=main_menu(language))
+        await show_chat_panel(message, message.from_user.id, TEXTS[language]["video"], reply_markup=main_menu(language))
         return
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
-        await message.answer(TEXTS[language]["analysis"], reply_markup=main_menu(language))
+        await show_chat_panel(message, message.from_user.id, TEXTS[language]["analysis"], reply_markup=main_menu(language))
         return
     if action == "plans":
         await show_subscriptions(message)
@@ -1620,9 +1704,9 @@ async def menu_router(message: Message, state: FSMContext) -> None:
         await referral_info(message, message.bot)
         return
     if action == "settings":
-        await message.answer("⚙️ Sozlamalar:", reply_markup=settings_keyboard())
+        await show_chat_panel(message, message.from_user.id, "⚙️ Sozlamalar:", reply_markup=settings_keyboard())
         return
-    await message.answer(TEXTS[language][action], reply_markup=main_menu(language))
+    await show_chat_panel(message, message.from_user.id, TEXTS[language][action], reply_markup=main_menu(language))
 
 
 @router.message()
@@ -1645,6 +1729,15 @@ async def main() -> None:
     db = Database(settings.supabase_url, settings.supabase_service_role_key)
     bot = Bot(token=settings.bot_token)
     ACTIVE_BOT = bot
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Botni ishga tushirish"),
+        BotCommand(command="subscribe", description="Obuna tariflarini ko‘rish"),
+        BotCommand(command="tarifim", description="Tarifimni ko‘rish"),
+        BotCommand(command="language", description="Tilni o‘zgartirish"),
+        BotCommand(command="cancel", description="Joriy amalni bekor qilish"),
+        BotCommand(command="paysupport", description="To‘lov bo‘yicha yordam"),
+        BotCommand(command="terms", description="Obuna va to‘lov shartlari"),
+    ])
     dispatcher = Dispatcher(storage=MemoryStorage())
     dispatcher.include_router(router)
     logger.info("Content Maker bot is starting")
