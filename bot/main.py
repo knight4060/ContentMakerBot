@@ -211,6 +211,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
             "text": full_report,
             "language": language,
             "audio_file_id": None,
+            "document_file_id": None,
             "generating": False,
         }
         if len(REPORT_AUDIO_CACHE) > 2000:
@@ -243,9 +244,14 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
         return
     chat_id = callback.message.chat.id if callback.message else callback.from_user.id
     cached_file_id = item.get('audio_file_id')
+    cached_document_id = item.get('document_file_id')
     if isinstance(cached_file_id, str) and cached_file_id:
         await callback.answer("Audio qayta yuborilmoqda.")
         await bot.send_audio(chat_id=chat_id, audio=cached_file_id)
+        return
+    if isinstance(cached_document_id, str) and cached_document_id:
+        await callback.answer('Audio fayli qayta yuborilmoqda.')
+        await bot.send_document(chat_id=chat_id, document=cached_document_id)
         return
     item['generating'] = True
     await callback.answer("Audio tayyorlanmoqda...")
@@ -259,7 +265,7 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
             str(item['language']),
             settings.gemini_api_key,
         )
-        audio_file = BufferedInputFile(audio_bytes, filename="contentmaker-analysis.wav")
+        audio_file = BufferedInputFile(audio_bytes, filename="contentmaker-analysis.mp3")
         try:
             sent = await bot.send_audio(
                 chat_id=chat_id,
@@ -271,6 +277,8 @@ async def play_report_audio(callback: CallbackQuery, bot: Bot) -> None:
             sent = await bot.send_document(chat_id=chat_id, document=BufferedInputFile(audio_bytes, filename="contentmaker-analysis.wav"), caption="🎧 Video tahlili audio hisoboti")
         if sent.audio:
             item['audio_file_id'] = sent.audio.file_id
+        elif sent.document:
+            item['document_file_id'] = sent.document.file_id
         if status:
             await status.delete()
     except Exception:
