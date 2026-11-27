@@ -250,3 +250,18 @@ class Database:
                 "granted_by_admin": True,
             }).execute()
         )
+
+
+    async def record_bonus_use(self, telegram_id: int) -> None:
+        from datetime import date
+        today = date.today().isoformat()
+        current = await self.get_usage(telegram_id)
+        payload = {
+            "telegram_id": telegram_id, "usage_date": today,
+            "analyses_used": int(current.get("analyses_used", 0)),
+            "bonus_credits_used": int(current.get("bonus_credits_used", 0)) + 1,
+        }
+        await asyncio.to_thread(
+            lambda: self._client.table("ai_usage_daily")
+            .upsert(payload, on_conflict="telegram_id,usage_date").execute()
+        )
