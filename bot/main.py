@@ -16,6 +16,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from google import genai
+from google.genai import types
 
 from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, ReplyKeyboardMarkup
 from aiogram.exceptions import TelegramBadRequest
@@ -840,7 +841,7 @@ async def answer_advisor(message: Message, state: FSMContext, language: str) -> 
     history.append({"role": "user", "parts": [{"text": (message.text or "")[:3000]}]})
     try:
         def generate():
-            client = genai.Client(api_key=settings.gemini_api_key)
+            client = genai.Client(\n                api_key=settings.gemini_api_key,\n                http_options=types.HttpOptions(api_version="v1beta"),\n            )
             try:
                 chat = client.chats.create(
                     model=settings.gemini_model,
