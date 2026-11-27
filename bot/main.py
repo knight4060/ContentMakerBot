@@ -554,7 +554,7 @@ async def receive_analysis_video(message: Message, state: FSMContext, bot: Bot) 
         report = await asyncio.to_thread(analyze_video, temp_path, mime_type or "video/mp4", language, settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
         if message.from_user and db is not None:
             await record_ai_use(message.from_user.id, quota_bonus)
-            score_match = re.search(r"(?:score|ball|оценка)[^0-9]{0,20}(\\d{1,3})\\s*/\\s*100", report, re.IGNORECASE)
+            score_match = re.search(r"(?:score|ball|оценка)[^0-9]{0,20}(\d{1,3})\s*/\s*100", report, re.IGNORECASE)
             try:
                 await db.save_ai_analysis(
                     message.from_user.id, "video_analysis", "video", language,
