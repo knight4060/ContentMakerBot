@@ -13,12 +13,12 @@ from google.genai import types
 
 
 TTS_MODEL = "gemini-3.8-flash-lite-tts"
-TTS_VOICE = "Kore"
+TTS_VOICE = "Puck"
 
 _LANGUAGE_INSTRUCTIONS = {
-    "uz": "Speak naturally in Uzbek. Use a clear, friendly narrator voice and pronounce Uzbek words carefully.",
-    "en": "Speak naturally in English. Use a clear, friendly narrator voice.",
-    "ru": "Speak naturally in Russian. Use a clear, friendly narrator voice.",
+    "uz": "Speak in Uzbek with a cheerful, energetic, upbeat adult male narrator voice. Sound warm, lively, confident, and natural. Pronounce Uzbek words clearly and carefully. Keep the same male voice throughout.",
+    "en": "Speak in English with a cheerful, energetic, upbeat adult male narrator voice. Sound warm, lively, confident, and natural. Keep the same male voice throughout.",
+    "ru": "Speak in Russian with a cheerful, energetic, upbeat adult male narrator voice. Sound warm, lively, confident, and natural. Keep the same male voice throughout.",
 }
 
 
