@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import shutil
+import logging
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -15,6 +16,7 @@ ALLOWED_HOSTS = {
     "twitter.com", "reddit.com", "v.redd.it",
 }
 MAX_DOWNLOAD_BYTES = 49 * 1024 * 1024
+logger = logging.getLogger(__name__)
 
 def validate_video_url(url: str) -> str:
     value = url.strip()
@@ -39,13 +41,18 @@ def download_video(url: str, quality: str = '1080', max_bytes: int = MAX_DOWNLOA
     if quality not in {"1080", "best"}:
         raise ValueError("Noto‘g‘ri sifat tanlandi.")
     temp_dir = tempfile.mkdtemp(prefix="contentmaker_download_")
-    fmt = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" if quality == "1080" else "bestvideo+bestaudio/best"
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    if has_ffmpeg:
+        fmt = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" if quality == "1080" else "bestvideo+bestaudio/best"
+    else:
+        # Without ffmpeg, select a pre-muxed format so post-processing is not required.
+        fmt = "best[height<=1080]/best" if quality == "1080" else "best"
     options = {
         "format": fmt,
         "outtmpl": os.path.join(temp_dir, "%(title).80s-%(id)s.%(ext)s"),
         "noplaylist": True, "max_filesize": max_bytes, "merge_output_format": "mp4",
         "socket_timeout": 20, "retries": 2, "fragment_retries": 2,
-        "quiet": True, "no_warnings": True, "restrictfilenames": True, "overwrites": False,
+        "quiet": True, "no_warnings": False, "restrictfilenames": True, "overwrites": False,
     }
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
@@ -60,7 +67,8 @@ def download_video(url: str, quality: str = '1080', max_bytes: int = MAX_DOWNLOA
             result = max(files, key=lambda p: p.stat().st_size)
             if result.stat().st_size > max_bytes: raise ValueError("Video 49 MB limitidan oshdi.")
             return str(result)
-    except Exception:
+    except Exception as exc:
+        logger.exception("yt-dlp download failed: %s", exc)
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
 
