@@ -69,6 +69,10 @@ class AdminGrantStates(StatesGroup):
     waiting_for_user_id = State()
 
 
+class AdminRemoveSubscriptionStates(StatesGroup):
+    waiting_for_user_id = State()
+
+
 class AdminSponsorStates(StatesGroup):
     waiting_for_channel = State()
 
@@ -1121,6 +1125,7 @@ async def admin_panel(message: Message) -> None:
         users = await db.get_user_count()
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="➕ Obuna berish", callback_data="admin_grant:start")],
+            [InlineKeyboardButton(text="➖ Obuna olib tashlash", callback_data="admin_sub_remove:start")],
             [InlineKeyboardButton(text="➕ Homiy qo‘shish", callback_data="admin_sponsor:add")],
             [InlineKeyboardButton(text="➖ Homiy olib tashlash", callback_data="admin_sponsor:remove")],
             [InlineKeyboardButton(text="📊 Statistika", callback_data="admin_grant:stats")],
@@ -1394,6 +1399,93 @@ async def admin_receive_sponsor_channel(message: Message, state: FSMContext, bot
     except Exception:
         logger.exception("Could not resolve sponsor channel %s", raw)
         await message.answer("Kanal topilmadi yoki bot uni tekshira olmadi. Username va botning admin huquqini tekshiring.")
+
+
+@router.callback_query(F.data.startswith("admin_sub_remove:"))
+async def admin_remove_subscription_actions(callback: CallbackQuery, state: FSMContext) -> None:
+    if callback.from_user.id not in settings.admin_ids:
+        await callback.answer("⛔ Ruxsat yo‘q.", show_alert=True)
+        return
+    if db is None:
+        await callback.answer("Database unavailable.", show_alert=True)
+        return
+    action = (callback.data or "").split(":")
+    if action[1] == "start":
+        await state.clear()
+        await state.set_state(AdminRemoveSubscriptionStates.waiting_for_user_id)
+        if callback.message:
+            await callback.message.answer("Obunasi olib tashlanadigan foydalanuvchining Telegram ID raqamini yuboring:")
+        await callback.answer()
+        return
+    if action[1] == "confirm":
+        data = await state.get_data()
+        target_id = data.get("remove_subscription_user_id")
+        if not target_id:
+            await callback.answer("Jarayon muddati tugagan. Qaytadan boshlang.", show_alert=True)
+            await state.clear()
+            return
+        try:
+            count = await db.cancel_active_subscriptions(int(target_id))
+            await state.clear()
+            if callback.message:
+                if count:
+                    await callback.message.answer(f"✅ {target_id} foydalanuvchisining {count} ta faol obunasi bekor qilindi.")
+                else:
+                    await callback.message.answer("Bu foydalanuvchida faol pullik/admin obunasi topilmadi.")
+        except Exception:
+            logger.exception("Admin subscription removal failed for user %s", target_id)
+            await callback.answer("Obunani bekor qilishda xatolik yuz berdi.", show_alert=True)
+            return
+        await callback.answer("Bajarildi.")
+        return
+    if action[1] == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.answer("Obunani olib tashlash bekor qilindi.")
+        await callback.answer()
+        return
+    await callback.answer("Noma’lum amal.", show_alert=True)
+
+
+@router.message(AdminRemoveSubscriptionStates.waiting_for_user_id, F.text)
+async def admin_remove_subscription_receive_user_id(message: Message, state: FSMContext) -> None:
+    if message.from_user is None or message.from_user.id not in settings.admin_ids:
+        await state.clear()
+        await message.answer("⛔ Ruxsat yo‘q.")
+        return
+    raw_id = (message.text or "").strip()
+    if not raw_id.isdigit() or int(raw_id) <= 0:
+        await message.answer("Telegram ID faqat musbat raqam bo‘lishi kerak. Qayta yuboring.")
+        return
+    target_id = int(raw_id)
+    if db is None:
+        await message.answer("Database unavailable.")
+        await state.clear()
+        return
+    try:
+        subscription = await db.get_active_subscription(target_id)
+    except Exception:
+        logger.exception("Could not load subscription for user %s", target_id)
+        await message.answer("Obuna ma’lumotini olishda xatolik yuz berdi.")
+        await state.clear()
+        return
+    if not subscription:
+        await message.answer("Bu foydalanuvchida faol pullik yoki admin tomonidan berilgan obuna topilmadi.")
+        await state.clear()
+        return
+    await state.update_data(remove_subscription_user_id=target_id)
+    await state.set_state(None)
+    plan = str(subscription.get("plan", "unknown")).title()
+    expires = str(subscription.get("expires_at", ""))[:10]
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Ha, obunani olib tashlash", callback_data="admin_sub_remove:confirm"),
+        InlineKeyboardButton(text="❌ Bekor qilish", callback_data="admin_sub_remove:cancel"),
+    ]])
+    await message.answer(
+        f"⚠️ Obunani bekor qilishni tasdiqlaysizmi?\n\n"
+        f"👤 User ID: {target_id}\n💎 Tarif: {plan}\n📅 Tugash sanasi: {expires}",
+        reply_markup=keyboard,
+    )
 
 
 @router.message(Command("block"))
