@@ -851,9 +851,8 @@ def subscription_keyboard() -> InlineKeyboardMarkup:
             text=f"{info['label']} — {info['stars']} Stars / 30 kun",
             callback_data=f"buy_plan:{plan}",
         )])
+    rows.append([InlineKeyboardButton(text="📌 Tarifimni ko‘rish", callback_data="plan:current")])
     rows.append([
-        InlineKeyboardButton(text="📌 Tarifimni ko‘rish", callback_data="plan:current")],
-    [
         InlineKeyboardButton(text="📜 Shartlar", callback_data="open:terms"),
         InlineKeyboardButton(text="💬 To‘lov yordami", callback_data="open:paysupport"),
     ])
@@ -919,9 +918,11 @@ async def open_bot_section(callback: CallbackQuery, bot: Bot) -> None:
         await show_subscriptions(callback.message)
     elif section == "terms" and callback.message:
         language = await get_language(callback.from_user.id)
-        await callback.message.answer(payment_terms_text(language))
+        await edit_or_send(callback.message, payment_terms_text(language))
+        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     elif section == "paysupport" and callback.message:
-        await callback.message.answer("💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
+        await edit_or_send(callback.message, "💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
+        CHAT_PANEL_IDS[callback.from_user.id] = callback.message.message_id
     await callback.answer()
 
 
@@ -1623,7 +1624,8 @@ async def settings_actions(callback: CallbackQuery) -> None:
     try:
         if action == "language":
             language = await get_language(user_id)
-            await callback.message.answer(TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+            await edit_or_send(callback.message, TEXTS[language]["choose"], reply_markup=LANGUAGE_KEYBOARD)
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "platform":
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="Instagram", callback_data="set_platform:instagram")],
@@ -1631,18 +1633,22 @@ async def settings_actions(callback: CallbackQuery) -> None:
                 [InlineKeyboardButton(text="TikTok", callback_data="set_platform:tiktok")],
                 [InlineKeyboardButton(text="Pinterest", callback_data="set_platform:pinterest")],
             ])
-            await callback.message.answer("Standart platformani tanlang:", reply_markup=keyboard)
+            await edit_or_send(callback.message, "Standart platformani tanlang:", reply_markup=keyboard)
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "notifications":
             current = await db.get_user_settings(user_id)
             enabled = not bool(current.get("notifications_enabled", True))
             await db.update_user_settings(user_id, notifications_enabled=enabled)
-            await callback.message.answer("🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
+            await edit_or_send(callback.message, "🔔 Bildirishnomalar yoqildi." if enabled else "🔕 Bildirishnomalar o‘chirildi.")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "stats":
             usage = await db.get_usage(user_id)
-            await callback.message.answer(f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
+            await edit_or_send(callback.message, f"📊 Bugungi AI tahlillar: {usage.get('analyses_used', 0)}")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         elif action == "history":
             rows = await db.get_recent_analyses(user_id, 5)
-            await callback.message.answer("\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
+            await edit_or_send(callback.message, "\n".join(f"• {str(row.get('created_at', ''))[:16]} — {row.get('source_platform') or 'video'}" for row in rows) or "🕘 Tarix hozircha bo‘sh.")
+            CHAT_PANEL_IDS[user_id] = callback.message.message_id
         await callback.answer()
     except Exception:
         logger.exception("Settings action failed")
