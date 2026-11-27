@@ -749,20 +749,68 @@ def subscription_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+PAYMENT_TERMS_VERSION = "v1"
+
+
+def payment_terms_text(language: str) -> str:
+    texts = {
+        "uz": (
+            "📜 OBUNA VA TO‘LOV SHARTLARI\n\n"
+            "• Obuna to‘lov tasdiqlangach faollashadi va 30 kun amal qiladi.\n"
+            "• To‘lov Telegram Stars (XTR) orqali bir martalik amalga oshiriladi; avtomatik yangilanish yo‘q.\n"
+            "• Tarifdagi AI amallari kunlik limit bilan cheklangan; foydalanilmagan limit keyingi kunga o‘tmaydi.\n"
+            "• Video yuklab olish bepul, AI funksiyalari tanlangan tarif limitiga bog‘liq.\n"
+            "• AI natijalari xato qilishi mumkin. Ko‘rishlar, obunachilar yoki viral natija kafolatlanmaydi.\n"
+            "• Xaridni tasdiqlashdan oldin tarif va Stars miqdorini tekshiring. To‘lov muammosida yordam xizmatiga yozing.\n\n"
+            "«Roziman» tugmasini bosish orqali ushbu shartlarni o‘qiganingizni va qabul qilganingizni tasdiqlaysiz."
+        ),
+        "en": (
+            "📜 SUBSCRIPTION & PAYMENT TERMS\n\n"
+            "• The subscription activates after confirmed payment and lasts 30 days.\n"
+            "• Payment is a one-time Telegram Stars (XTR) charge; there is no automatic renewal.\n"
+            "• AI actions are subject to the plan's daily limit; unused quota does not roll over.\n"
+            "• Video downloading is free; AI features are subject to the selected plan.\n"
+            "• AI results may be inaccurate. Views, followers, and viral performance are not guaranteed.\n"
+            "• Check the plan and Stars amount before confirming. Contact support if you have a payment issue.\n\n"
+            "Pressing “I agree” confirms that you have read and accepted these terms."
+        ),
+        "ru": (
+            "📜 УСЛОВИЯ ПОДПИСКИ И ОПЛАТЫ\n\n"
+            "• Подписка активируется после подтверждения оплаты и действует 30 дней.\n"
+            "• Оплата — разовое списание Telegram Stars (XTR); автоматического продления нет.\n"
+            "• AI-действия ограничены дневным лимитом тарифа; остаток не переносится.\n"
+            "• Загрузка видео бесплатна; AI-функции зависят от выбранного тарифа.\n"
+            "• Результаты AI могут быть неточными. Просмотры, подписчики и вирусный охват не гарантируются.\n"
+            "• Перед оплатой проверьте тариф и сумму Stars. При проблемах обратитесь в поддержку.\n\n"
+            "Нажимая «Согласен», вы подтверждаете, что прочитали и принимаете условия."
+        ),
+    }
+    return texts.get(language, texts["uz"])
+
+
+def consent_keyboard(plan: str, language: str) -> InlineKeyboardMarkup:
+    labels = {
+        "uz": ("✅ Roziman va davom etish", "❌ Bekor qilish"),
+        "en": ("✅ I agree and continue", "❌ Cancel"),
+        "ru": ("✅ Согласен и продолжить", "❌ Отмена"),
+    }
+    accept, cancel = labels.get(language, labels["uz"])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=accept, callback_data=f"consent_accept:{plan}")],
+        [InlineKeyboardButton(text=cancel, callback_data="consent_cancel")],
+    ])
+
+
 @router.callback_query(F.data.startswith("open:"))
 async def open_bot_section(callback: CallbackQuery, bot: Bot) -> None:
     section = (callback.data or "").split(":", 1)[1]
     if section == "plans" and callback.message:
         await show_subscriptions(callback.message)
     elif section == "terms" and callback.message:
-        await callback.message.answer(
-            "📜 FOYDALANISH SHARTLARI\n\n"
-            "Obuna 30 kun amal qiladi. Raqamli xizmatlar Telegram Stars orqali to‘lanadi. "
-            "AI natijalari xatolarga ega bo‘lishi mumkin; ko‘rishlar soni kafolatlanmaydi. "
-            "To‘lov yordami uchun quyidagi tugmadan foydalaning."
-        )
+        language = await get_language(callback.from_user.id)
+        await callback.message.answer(payment_terms_text(language))
     elif section == "paysupport" and callback.message:
-        await callback.message.answer("💬 To‘lov muammosini yuborish uchun xabaringizni yozing va /paysupport buyrug‘idan foydalaning.")
+        await callback.message.answer("💬 To‘lov muammosini yuborish uchun /paysupport buyrug‘idan foydalaning.")
     await callback.answer()
 
 
@@ -802,7 +850,22 @@ async def show_subscriptions(message: Message) -> None:
 
 
 @router.callback_query(F.data.startswith("buy_plan:"))
-async def create_subscription_invoice(callback: CallbackQuery, bot: Bot) -> None:
+async def create_subscription_invoice(callback: CallbackQuery) -> None:
+    plan = (callback.data or "").split(":", 1)[1]
+    if plan not in PLAN_CATALOG:
+        await callback.answer("Noto‘g‘ri tarif.", show_alert=True)
+        return
+    language = await get_language(callback.from_user.id)
+    await callback.answer()
+    if callback.message:
+        await callback.message.answer(
+            payment_terms_text(language),
+            reply_markup=consent_keyboard(plan, language),
+        )
+
+
+@router.callback_query(F.data.startswith("consent_accept:"))
+async def accept_payment_terms(callback: CallbackQuery, bot: Bot) -> None:
     plan = (callback.data or "").split(":", 1)[1]
     if plan not in PLAN_CATALOG:
         await callback.answer("Noto‘g‘ri tarif.", show_alert=True)
@@ -812,19 +875,26 @@ async def create_subscription_invoice(callback: CallbackQuery, bot: Bot) -> None
     await bot.send_invoice(
         chat_id=callback.from_user.id,
         title=f"Content Maker — {info['label']}",
-        description=f"{info['label']} obunasi, 30 kun. Kunlik AI limiti: {PLAN_LIMITS[plan]}.",
-        payload=f"subscription:{plan}:{callback.from_user.id}",
+        description=f"{info['label']} obunasi, 30 kun. Kunlik AI limiti: {PLAN_LIMITS[plan]}. Shartlar: {PAYMENT_TERMS_VERSION}.",
+        payload=f"subscription:{plan}:{callback.from_user.id}:{PAYMENT_TERMS_VERSION}",
         provider_token="",
         currency="XTR",
         prices=[LabeledPrice(label=f"{info['label']} — 30 kun", amount=info["stars"])],
     )
 
 
+@router.callback_query(F.data == "consent_cancel")
+async def cancel_payment_terms(callback: CallbackQuery) -> None:
+    language = await get_language(callback.from_user.id)
+    messages = {"uz": "To‘lov bekor qilindi. Hech qanday mablag‘ yechilmadi.", "en": "Checkout cancelled. No payment was made.", "ru": "Оплата отменена. Средства не списаны."}
+    await callback.answer(messages.get(language, messages["uz"]), show_alert=True)
+
+
 @router.pre_checkout_query()
 async def confirm_stars_checkout(query: PreCheckoutQuery) -> None:
     try:
         parts = query.invoice_payload.split(":")
-        if len(parts) != 3 or parts[0] != "subscription" or parts[1] not in PLAN_CATALOG or int(parts[2]) != query.from_user.id:
+        if len(parts) != 4 or parts[0] != "subscription" or parts[1] not in PLAN_CATALOG or int(parts[2]) != query.from_user.id or parts[3] != PAYMENT_TERMS_VERSION:
             await query.answer(ok=False, error_message="Invoice ma’lumotlari noto‘g‘ri.")
             return
         expected = PLAN_CATALOG[parts[1]]["stars"]
@@ -844,7 +914,7 @@ async def receive_successful_payment(message: Message) -> None:
     payment = message.successful_payment
     try:
         parts = payment.invoice_payload.split(":")
-        if len(parts) != 3 or parts[0] != "subscription" or int(parts[2]) != message.from_user.id:
+        if len(parts) != 4 or parts[0] != "subscription" or int(parts[2]) != message.from_user.id or parts[3] != PAYMENT_TERMS_VERSION:
             logger.error("Invalid successful payment payload from %s", message.from_user.id)
             return
         plan = parts[1]
