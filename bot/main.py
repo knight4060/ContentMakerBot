@@ -273,7 +273,7 @@ async def generate_and_send_content(message: Message, state: FSMContext, languag
     if message.from_user and db is not None:
         allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
         if not allowed:
-            await message.answer(quota_reason)
+            await message.answer(quota_reason, reply_markup=studio_launch_keyboard())
             return
     else:
         quota_bonus = False
@@ -386,7 +386,7 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
     platform = str(data.get("seo_platform", ""))
     output_language = str(data.get("seo_language", language))
     if not settings.gemini_api_key:
-        await message.answer(SEO_FLOW_TEXT[language]["failed"])
+        await message.answer(SEO_FLOW_TEXT[language]["failed"], reply_markup=studio_launch_keyboard())
         return
     if message.from_user and db is not None:
         allowed, quota_reason, quota_bonus = await can_use_ai(message.from_user.id)
@@ -415,7 +415,7 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
         await state.set_state(None)
     except Exception:
         logger.exception("SEO generation failed")
-        await edit_or_send(status, SEO_FLOW_TEXT[language]["failed"])
+        await edit_or_send(status, SEO_FLOW_TEXT[language]["failed"], reply_markup=studio_launch_keyboard())
 
 
 @router.callback_query(F.data.startswith("seo_platform:"))
@@ -439,7 +439,7 @@ async def choose_seo_language(callback: CallbackQuery, state: FSMContext) -> Non
         return
     await state.update_data(seo_language=language)
     user_language = await get_language(callback.from_user.id)
-    await callback.message.answer(SEO_FLOW_TEXT[user_language]["topic"])
+    await callback.message.answer(SEO_FLOW_TEXT[user_language]["topic"], reply_markup=studio_launch_keyboard())
     await callback.answer()
 
 
@@ -854,7 +854,7 @@ def advisor_system_prompt(language: str) -> str:
 
 async def answer_advisor(message: Message, state: FSMContext, language: str) -> None:
     if not settings.gemini_api_key:
-        await message.answer("⚠️ AI hozircha sozlanmagan.")
+        await message.answer("⚠️ AI hozircha sozlanmagan.", reply_markup=studio_launch_keyboard())
         return
     data = await state.get_data()
     history = list(data.get("advisor_history", []))
