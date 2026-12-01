@@ -162,7 +162,7 @@ export default function App() {
 
   async function sendAdvisor() {
     const text=advisorInput.trim();if(!text||busy)return;
-    if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); notify("15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang."); return; }
+    if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); setAdvisorDailyRemaining(0); notify("Bugungi AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring."); return; }
     setMessages(prev=>[...prev,{role:"user",text}]);setAdvisorInput("");setBusy(true);
     try {const data=await api<{reply:string}>("/api/advisor/chat",initData,{method:"POST",body:JSON.stringify({message:text})});setMessages(prev=>[...prev,{role:"assistant",text:data.reply}]);}
     catch(e){const errorText=e instanceof Error?e.message:"Javob olishda xatolik."; if(errorText.includes("15 daqiqalik")||errorText.includes("vaqti tugadi")){setAdvisorSecondsLeft(0);setAdvisorDailyRemaining(0);} setMessages(prev=>[...prev,{role:"assistant",text:errorText}]);}
