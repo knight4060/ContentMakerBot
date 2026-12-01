@@ -321,6 +321,9 @@ def create_app(
                 client.close()
         try:
             reply = await asyncio.to_thread(generate_reply)
+            if time.time() >= float(session.get("expires_at", 0)):
+                ADVISOR_SESSIONS.pop(telegram_id, None)
+                raise HTTPException(status_code=410, detail="15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang.")
             if not reply:
                 raise RuntimeError("Gemini returned an empty response")
             history.extend([
