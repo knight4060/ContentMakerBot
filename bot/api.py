@@ -263,13 +263,10 @@ def create_app(
                 settings.gemini_api_key,
                 settings.gemini_model,
             )
-            try:
-                await database.save_ai_analysis(
-                    telegram_id, "seo_generation", payload.platform,
-                    payload.language, result,
-                )
-            except Exception:
-                logger.exception("Could not save Mini App SEO history")
+            await database.save_ai_analysis(
+                telegram_id, "seo_generation", payload.platform,
+                payload.language, result,
+            )
             return {"result": result}
         except HTTPException:
             raise
