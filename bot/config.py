@@ -30,6 +30,7 @@ class Settings:
     gemini_model: str
     gemini_fallback_model: str
     log_level: str
+    miniapp_url: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -42,6 +43,7 @@ class Settings:
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
             gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite").strip(),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+            miniapp_url=os.getenv("MINIAPP_URL", "https://content-maker-bot-steel.vercel.app").strip(),
         )
 
     def validate_for_bot(self) -> None:

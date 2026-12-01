@@ -1,15 +1,30 @@
+import os
+
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
-LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[[
-    InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="lang:uz"),
-    InlineKeyboardButton(text="🇬🇧 English", callback_data="lang:en"),
-    InlineKeyboardButton(text="🇷🇺 Русский", callback_data="lang:ru"),
-]])
+MINIAPP_URL = os.getenv(
+    "MINIAPP_URL", "https://content-maker-bot-steel.vercel.app"
+).strip()
+
+LANGUAGE_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[
+    [
+        InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="lang:uz"),
+        InlineKeyboardButton(text="🇬🇧 English", callback_data="lang:en"),
+        InlineKeyboardButton(text="🇷🇺 Русский", callback_data="lang:ru"),
+    ],
+    [
+        InlineKeyboardButton(
+            text="🚀 ContentMaker Studio",
+            web_app=WebAppInfo(url=MINIAPP_URL),
+        )
+    ],
+])
 
 MENU_LABELS = {
     "uz": ["🎁 Video yuklash", "🎬 AI video tahlili", "❄️ Hashtag + Description", "✨ SEO", "💎 Obunalar", "👥 Referral", "⚙️ Sozlamalar", "🧤 Yordam", "🤖 AI bilan maslahat"],
