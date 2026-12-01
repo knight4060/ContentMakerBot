@@ -385,3 +385,50 @@ html,body,.app-shell{background:var(--neu-base);color:var(--neu-text)}
 @media(prefers-reduced-motion:reduce){.holiday-emblem,.animated-hat,.animated-flake,.animated-star{animation:none!important}}
 
 .holiday-emblem{width:min(100%,360px);aspect-ratio:1;background:transparent;filter:none;display:block}.holiday-emblem img{display:block;width:100%;height:100%;object-fit:contain;background:transparent;animation:emblem-float 5s ease-in-out infinite}@keyframes emblem-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}@media(max-width:650px){.holiday-emblem{width:190px}}
+
+
+/* Mobile home hero: give the emblem its own clear, unclipped space. */
+@media(max-width:650px){
+  .home-view{padding-bottom:18px}
+  .hero{
+    min-height:610px;
+    padding:28px 22px 260px;
+    align-items:flex-start;
+    border-radius:12px;
+    overflow:hidden;
+  }
+  .hero-copy{max-width:100%;width:100%}
+  .hero h1{
+    font-size:clamp(39px,10vw,46px);
+    line-height:1.04;
+    letter-spacing:-2.2px;
+    margin:18px 0 12px;
+  }
+  .hero-copy p{
+    max-width:310px;
+    font-size:12px;
+    line-height:1.75;
+    margin-bottom:19px;
+  }
+  .hero-copy .primary-button{min-height:48px;padding:0 18px}
+  .hero-art{
+    position:absolute;
+    left:0;right:0;top:auto;bottom:16px;
+    width:100%;height:245px;
+    display:grid;place-items:center;
+    overflow:visible;opacity:1;
+  }
+  .holiday-emblem{
+    width:clamp(215px,58vw,250px);
+    max-width:calc(100vw - 90px);
+    aspect-ratio:1;
+    margin:0 auto;
+  }
+  .holiday-emblem img{
+    width:100%;height:100%;
+    object-fit:contain;
+    display:block;
+  }
+  .hero-index{bottom:10px;left:18px}
+  .section-heading{margin-top:28px}
+}
