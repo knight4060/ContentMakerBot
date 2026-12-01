@@ -233,11 +233,14 @@ def content_platform_keyboard() -> InlineKeyboardMarkup:
 
 
 def content_language_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="content_language:uz"),
-        InlineKeyboardButton(text="🇬🇧 English", callback_data="content_language:en"),
-        InlineKeyboardButton(text="🇷🇺 Русский", callback_data="content_language:ru"),
-    ]])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="content_language:uz"),
+            InlineKeyboardButton(text="🇬🇧 English", callback_data="content_language:en"),
+            InlineKeyboardButton(text="🇷🇺 Русский", callback_data="content_language:ru"),
+        ],
+        miniapp_launch_row(),
+    ])
 
 
 def content_result_keyboard(caption: str, hashtags: str, language: str) -> InlineKeyboardMarkup:
