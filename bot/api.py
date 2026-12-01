@@ -326,6 +326,13 @@ def create_app(
             ADVISOR_SESSIONS[telegram_id] = {"expires_at": expires_at, "history": []}
         return {"expires_at": expires_at, "duration_seconds": max(0, int(expires_at - now))}
 
+    @app.post("/api/advisor/stop")
+    async def advisor_stop(authorization: str | None = Header(default=None)):
+        user = await authenticated_user(authorization)
+        telegram_id = int(user["id"])
+        ADVISOR_SESSIONS.pop(telegram_id, None)
+        return {"ok": True}
+
     @app.post("/api/advisor/chat")
     async def advisor_chat(
         payload: AdvisorRequest,
