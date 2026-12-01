@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 type Section = "home" | "analysis" | "seo" | "advisor";
-type Session = { user: { id: number; first_name: string; username?: string }; plan: string; expires_at?: string };
+type Session = { user: { id: number; first_name: string; username?: string }; plan: string; expires_at?: string; advisor_allowed: boolean };
 type MessageItem = { role: "user" | "assistant"; text: string };
 const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -45,6 +45,9 @@ export default function App() {
   const [seoResult,setSeoResult] = useState("");
   const [advisorInput,setAdvisorInput] = useState("");
   const [messages,setMessages] = useState<MessageItem[]>([]);
+  const [advisorExpiresAt,setAdvisorExpiresAt] = useState<number|null>(null);
+  const [advisorSecondsLeft,setAdvisorSecondsLeft] = useState(0);
+  const [advisorStarting,setAdvisorStarting] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,7 +67,39 @@ export default function App() {
   useEffect(()=>{chatEnd.current?.scrollIntoView({behavior:"smooth"});},[messages]);
   const greeting = useMemo(()=>new Date().getHours()<12?"Xayrli tong":new Date().getHours()<18?"Xayrli kun":"Xayrli kech",[]);
   const notify=(text:string)=>{setNotice(text);window.setTimeout(()=>setNotice(""),3600);};
-  const switchTo=(next:Section)=>{tg?.HapticFeedback?.impactOccurred("light");setSection(next);setNotice("");};
+  async function startAdvisorSession() {
+    if(!session?.advisor_allowed || !initData || advisorStarting) return;
+    setAdvisorStarting(true);
+    setMessages([]);
+    try {
+      const data=await api<{expires_at:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
+      setAdvisorExpiresAt(data.expires_at*1000);
+      setAdvisorSecondsLeft(15*60);
+    } catch(e) {
+      notify(e instanceof Error?e.message:"AI suhbatni boshlashda xatolik.");
+      setSection("home");
+    } finally { setAdvisorStarting(false); }
+  }
+  const switchTo=(next:Section)=>{
+    tg?.HapticFeedback?.impactOccurred("light");
+    setNotice("");
+    if(next==="advisor") {
+      if(!session?.advisor_allowed) { notify("AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun."); return; }
+      setSection(next);
+      void startAdvisorSession();
+      return;
+    }
+    setSection(next);
+  };
+  useEffect(()=>{
+    if(!advisorExpiresAt) return;
+    const update=()=>setAdvisorSecondsLeft(Math.max(0,Math.ceil((advisorExpiresAt-Date.now())/1000)));
+    update();
+    const timer=window.setInterval(update,1000);
+    return ()=>window.clearInterval(timer);
+  },[advisorExpiresAt]);
+  const advisorExpired=advisorExpiresAt!==null && advisorSecondsLeft<=0;
+  const advisorTimeLabel=`${String(Math.floor(advisorSecondsLeft/60)).padStart(2,"0")}:${String(advisorSecondsLeft%60).padStart(2,"0")}`;
 
   async function runAnalysis() {
     if(!video) { notify("Avval video faylini tanlang."); return; }
@@ -85,9 +120,10 @@ export default function App() {
   }
   async function sendAdvisor() {
     const text=advisorInput.trim();if(!text||busy)return;
+    if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); notify("15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang."); return; }
     setMessages(prev=>[...prev,{role:"user",text}]);setAdvisorInput("");setBusy(true);
     try {const data=await api<{reply:string}>("/api/advisor/chat",initData,{method:"POST",body:JSON.stringify({message:text})});setMessages(prev=>[...prev,{role:"assistant",text:data.reply}]);}
-    catch(e){setMessages(prev=>[...prev,{role:"assistant",text:e instanceof Error?e.message:"Javob olishda xatolik."}]);}
+    catch(e){const errorText=e instanceof Error?e.message:"Javob olishda xatolik."; if(errorText.includes("15 daqiqalik")||errorText.includes("vaqti tugadi")) setAdvisorSecondsLeft(0); setMessages(prev=>[...prev,{role:"assistant",text:errorText}]);}
     finally{setBusy(false);}
   }
 
@@ -104,7 +140,7 @@ export default function App() {
         <div className="side-label tools-label">AI TOOLS</div>
         <button className={section==="analysis"?"nav-item active":"nav-item"} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Video tahlili</span></button>
         <button className={section==="seo"?"nav-item active":"nav-item"} onClick={()=>switchTo("seo")}><Hash/><span>SEO Studio</span></button>
-        <button className={section==="advisor"?"nav-item active":"nav-item"} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI bilan suhbat</span><span className="new-tag">NEW</span></button>
+        {session?.advisor_allowed&&<button className={section==="advisor"?"nav-item active":"nav-item"} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI bilan suhbat</span><span className="new-tag">NEW</span></button>}
         <div className="sidebar-bottom"><div className="winter-card"><div className="winter-orbit"><svg viewBox="0 0 80 80"><path d="M40 8 17 29h14L12 47h19L20 69l20-11 20 11-11-22h19L49 29h14L40 8Z" /></svg></div><span className="winter-kicker">CREATOR WORKSPACE</span><strong>Yangi g‘oyalar.<br/>Kuchli natijalar.</strong><span className="winter-line"></span><small>Barcha ijodiy vositalar bir joyda.</small></div><button className="help-link" onClick={()=>notify("Yordam bo‘limi keyingi bosqichda ulanadi.")}><CircleHelp/> Yordam markazi</button></div>
       </aside>
 
@@ -122,7 +158,7 @@ export default function App() {
           <div className="tool-grid">
             <button className="tool-card analysis-card" onClick={()=>switchTo("analysis")}><div className="tool-card-top"><IconTile><FileVideo2/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">01 / ANALYZE</span><strong>AI Video tahlili</strong><p>Videongizning hook, montaj va auditoriyaga mosligini baholang.</p><span className="card-link">Tahlilni boshlash <ChevronRight/></span></button>
             <button className="tool-card seo-card" onClick={()=>switchTo("seo")}><div className="tool-card-top"><IconTile tone="silver"><Hash/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">02 / OPTIMIZE</span><strong>SEO Studio</strong><p>Platformangiz uchun sarlavha, tavsif va qidiruv kalitlarini yarating.</p><span className="card-link">SEO yaratish <ChevronRight/></span></button>
-            <button className="tool-card advisor-card" onClick={()=>switchTo("advisor")}><div className="tool-card-top"><IconTile tone="gold"><MessageSquareText/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CONSULT</span><strong>ContentMaker AI</strong><p>Rekomendatsiya va hashtag strategiyasi bo‘yicha maslahat oling.</p><span className="card-link">Suhbatni ochish <ChevronRight/></span></button>
+            {session?.advisor_allowed&&<button className="tool-card advisor-card" onClick={()=>switchTo("advisor")}><div className="tool-card-top"><IconTile tone="gold"><MessageSquareText/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CONSULT</span><strong>ContentMaker AI</strong><p>Rekomendatsiya va hashtag strategiyasi bo‘yicha maslahat oling.</p><span className="card-link">Suhbatni ochish <ChevronRight/></span></button>}
           </div>
           <div className="bottom-note"><ShieldCheck size={15}/> Telegram hisobingiz va obunangiz bilan xavfsiz ishlaydi.</div>
         </div>}
@@ -151,16 +187,16 @@ export default function App() {
 
         {section==="advisor"&&<div className="work-view advisor-view">
           <div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Kontentingizni o‘stirish strategiyasi haqida suhbatlashing.</p></div>
-          <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> 15:00</span></div>
+          <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> {advisorTimeLabel}</span></div>
             <div className="chat-messages">{messages.length===0&&<div className="welcome-message"><span className="welcome-icon"><Sparkles/></span><h3>Salom, {firstName}.</h3><p>Men video kontentingizni tavsiyalarga chiqarish imkoniyatini oshirish va hashtag strategiyasini yaxshilash bo‘yicha yordam beraman. Nimadan boshlaymiz?</p><div className="suggestions">{["Videom uchun hookni qanday kuchaytiraman?","Qaysi hashtaglar mos keladi?","Auditoriyamni qanday aniqlayman?"].map(q=><button key={q} onClick={()=>setAdvisorInput(q)}>{q}<ArrowUpRight size={14}/></button>)}</div></div>}{messages.map((m,i)=><div key={i} className={`message-row ${m.role}`}><div className="message-bubble">{m.text}</div></div>)}{busy&&<div className="typing"><i></i><i></i><i></i></div>}<div ref={chatEnd}/></div>
-            <form className="chat-input" onSubmit={e=>{e.preventDefault();sendAdvisor();}}><input value={advisorInput} onChange={e=>setAdvisorInput(e.target.value)} placeholder="Savolingizni yozing..." maxLength={2000}/><button disabled={!advisorInput.trim()||busy} aria-label="Yuborish"><Send size={17}/></button></form>
-            <div className="chat-foot">Maslahat sessiyasi 15 daqiqa. Javoblar tavsiya xarakterida.</div>
+            <form className="chat-input" onSubmit={e=>{e.preventDefault();sendAdvisor();}}><input value={advisorInput} onChange={e=>setAdvisorInput(e.target.value)} placeholder={advisorExpired?"Suhbat vaqti tugadi":"Savolingizni yozing..."} maxLength={2000} disabled={advisorExpired||advisorStarting}/><button disabled={!advisorInput.trim()||busy||advisorExpired||advisorStarting} aria-label="Yuborish"><Send size={17}/></button></form>
+            <div className="chat-foot">{advisorStarting?"Suhbat boshlanmoqda...":advisorExpired?"15 daqiqalik sessiya tugadi. Yangi suhbatni boshlash uchun AI bilan suhbat bo‘limiga qayta kiring.":"Sessiya 15 daqiqadan so‘ng avtomatik tugaydi. Vaqt javoblar orasida yangilanmaydi."}</div>
           </div>
         </div>}
       </section>
     </main>
 
-    <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button><button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button></nav>
+    <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button>{session?.advisor_allowed&&<button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button>}</nav>
     {authState==="error"&&<div className="auth-banner"><ShieldCheck size={17}/><span>{authError}</span></div>}
     {authState==="preview"&&<div className="preview-banner">PREVIEW MODE — Telegram bot ichida ishga tushiring</div>}
     {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={14}/></button></div>}
