@@ -67,16 +67,18 @@ def validate_telegram_init_data(raw: str, bot_token: str) -> dict:
     return {"user": user, "auth_date": auth_date}
 
 
-def create_app(database, settings) -> FastAPI:
+def create_app(
+    database,
+    settings,
+    *,
+    advisor_system_prompt,
+    can_use_advisor,
+    can_use_ai,
+    get_ai_entitlement,
+    record_ai_use,
+) -> FastAPI:
     from bot.ai_seo import generate_seo_content
     from bot.ai_video import analyze_video
-    from bot.main import (
-        advisor_system_prompt,
-        can_use_advisor,
-        can_use_ai,
-        get_ai_entitlement,
-        record_ai_use,
-    )
     from google import genai
 
     app = FastAPI(title="ContentMaker API", version="1.0.0")
