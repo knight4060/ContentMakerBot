@@ -114,23 +114,7 @@ export default function App() {
           <div className="hero">
             <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-line"></span> WINTER CREATOR EDITION</div><h1>{greeting},<br/><em>{firstName}.</em></h1><p>G‘oyangizni kuchli kontentga aylantiring. Tahlil qiling, optimallashtiring va keyingi qadamingizni aniqlang.</p><button className="primary-button" onClick={()=>switchTo("analysis")}>Ishni boshlash <ArrowUpRight size={17}/></button></div>
             <div className="hero-art">
-              <div className="holiday-emblem" aria-hidden="true">
-                <svg viewBox="0 0 320 320" role="img" aria-label="ContentMaker bayram emblemasi">
-                  <defs><clipPath id="emblemClip"><circle cx="160" cy="160" r="149"/></clipPath></defs>
-                  <circle cx="160" cy="160" r="151" className="emblem-ring"/>
-                  <g clipPath="url(#emblemClip)">
-                    <path d="M58 126C61 82 90 42 141 39c44-3 73 16 103 45-30-6-49 1-70 22-29 28-66 39-116 30Z" className="hat-red animated-hat"/>
-                    <path d="M84 115c24-28 32-47 38-67-2 28-11 48-27 68 22-16 39-22 60-21-21 12-35 26-44 45Z" className="hat-shade"/>
-                    <path d="M53 133c8-18 25-26 45-24 10-25 33-37 56-29 17-18 46-17 59 2 23-2 40 13 40 31 18 11 21 30 8 44-13 14-34 14-51 5-19 12-43 10-58-2-22 14-49 9-61-7-21 5-42-2-38-20Z" className="hat-trim"/>
-                    <path d="M48 139c-17 2-27 15-22 30-9 16 2 34 19 35 13 14 35 8 39-8 16-14 8-36-8-41-5-12-16-18-28-16Z" className="pom"/>
-                    <path d="M244 111C222 80 194 65 157 65 91 65 48 112 48 176c0 64 43 110 109 110 39 0 68-18 90-51l-42-28c-12 18-28 30-48 30-33 0-53-24-53-61s20-61 53-61c20 0 35 9 47 26Z" className="emblem-letter-shape"/>
-                    <path d="M256 212l-16 24h10l-16 18h12l-9 14h38l-9-14h12l-16-18h10Z" className="emblem-tree"/>
-                    <path d="M48 278q42-19 84 0t84 0 56 0v30H48Z" className="emblem-snow"/>
-                    <path d="M245 72v30m-14-15 14 15 14-15m-14 15v19m-19-18 19 18 19-18" className="emblem-flake animated-flake"/>
-                    <circle cx="83" cy="67" r="3.5" className="emblem-dot animated-star"/><circle cx="220" cy="45" r="3.5" className="emblem-dot animated-star delay-1"/><circle cx="281" cy="160" r="3.5" className="emblem-dot animated-star delay-2"/><circle cx="105" cy="265" r="2.5" className="emblem-dot animated-star delay-1"/>
-                  </g>
-                </svg>
-              </div>
+              <div className="holiday-emblem"><img src="/contentmaker-emblem.svg" alt="ContentMaker winter emblem" /></div>
             </div>
             <div className="hero-index">CM — 2026 <span>·</span> STUDIO</div>
           </div>
