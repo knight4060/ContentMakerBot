@@ -1,3 +1,5 @@
+import os
+
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -6,7 +8,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-MINIAPP_URL = __import__("os").getenv(
+MINIAPP_URL = os.getenv(
     "MINIAPP_URL", "https://content-maker-bot-steel.vercel.app"
 ).strip()
 
