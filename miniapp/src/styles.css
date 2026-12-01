@@ -383,3 +383,5 @@ html,body,.app-shell{background:var(--neu-base);color:var(--neu-text)}
  .app-shell{padding-bottom:88px}
 }
 @media(prefers-reduced-motion:reduce){.holiday-emblem,.animated-hat,.animated-flake,.animated-star{animation:none!important}}
+
+.holiday-emblem{width:min(100%,360px);aspect-ratio:1;background:transparent;filter:none;display:block}.holiday-emblem img{display:block;width:100%;height:100%;object-fit:contain;background:transparent;animation:emblem-float 5s ease-in-out infinite}@keyframes emblem-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}@media(max-width:650px){.holiday-emblem{width:190px}}
