@@ -16,7 +16,7 @@ create or replace function public.advisor_daily_quota_action(
     p_action text
 ) returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
