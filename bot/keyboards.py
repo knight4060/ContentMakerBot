@@ -42,6 +42,7 @@ def main_menu(language: str) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=labels[4]), KeyboardButton(text=labels[5])],
             [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],
             [KeyboardButton(text=labels[8])],
+            [KeyboardButton(text="🚀 ContentMaker Studio", web_app=WebAppInfo(url=MINIAPP_URL))],
         ],
         resize_keyboard=True,
         input_field_placeholder={

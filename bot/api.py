@@ -154,6 +154,7 @@ def create_app(
                 },
                 "plan": plan,
                 "expires_at": expires_at,
+                "advisor_allowed": await can_use_advisor(telegram_id),
             }
         except Exception as exc:
             logger.exception("Mini App entitlement lookup failed")
@@ -264,6 +265,21 @@ def create_app(
             logger.exception("Mini App SEO generation failed")
             raise HTTPException(status_code=502, detail="SEO yaratishda xatolik yuz berdi.") from exc
 
+    @app.post("/api/advisor/start")
+    async def advisor_start(authorization: str | None = Header(default=None)):
+        user = await authenticated_user(authorization)
+        telegram_id = int(user["id"])
+        if not await can_use_advisor(telegram_id):
+            raise HTTPException(status_code=403, detail="AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun mavjud.")
+        now = time.time()
+        current = ADVISOR_SESSIONS.get(telegram_id)
+        if current and now < float(current.get("expires_at", 0)):
+            expires_at = float(current["expires_at"])
+        else:
+            expires_at = now + ADVISOR_SESSION_SECONDS
+            ADVISOR_SESSIONS[telegram_id] = {"expires_at": expires_at, "history": []}
+        return {"expires_at": expires_at, "duration_seconds": max(0, int(expires_at - now))}
+
     @app.post("/api/advisor/chat")
     async def advisor_chat(
         payload: AdvisorRequest,
@@ -277,9 +293,11 @@ def create_app(
             raise HTTPException(status_code=403, detail="AI maslahatchi uchun Creator yoki Ultimate obunasi kerak.")
         now = time.time()
         session = ADVISOR_SESSIONS.get(telegram_id)
-        if not session or now >= float(session.get("expires_at", 0)):
-            session = {"expires_at": now + ADVISOR_SESSION_SECONDS, "history": []}
-            ADVISOR_SESSIONS[telegram_id] = session
+        if not session:
+            raise HTTPException(status_code=409, detail="Avval yangi maslahat sessiyasini boshlang.")
+        if now >= float(session.get("expires_at", 0)):
+            ADVISOR_SESSIONS.pop(telegram_id, None)
+            raise HTTPException(status_code=410, detail="15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang.")
         history = list(session.get("history", []))
         language_code = user.get("language_code")
         language = language_code if language_code in {"uz", "en", "ru"} else "uz"
@@ -303,6 +321,9 @@ def create_app(
                 client.close()
         try:
             reply = await asyncio.to_thread(generate_reply)
+            if time.time() >= float(session.get("expires_at", 0)):
+                ADVISOR_SESSIONS.pop(telegram_id, None)
+                raise HTTPException(status_code=410, detail="15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang.")
             if not reply:
                 raise RuntimeError("Gemini returned an empty response")
             history.extend([
@@ -310,7 +331,6 @@ def create_app(
                 {"role": "assistant", "text": reply[:4000]},
             ])
             session["history"] = history[-12:]
-            session["expires_at"] = now + ADVISOR_SESSION_SECONDS
             return {"reply": reply[:4000]}
         except Exception as exc:
             logger.exception("Mini App advisor request failed")
