@@ -1762,6 +1762,30 @@ async def set_default_platform(callback: CallbackQuery) -> None:
 
 
 @router.message(F.text)
+def studio_redirect_text(language: str, feature: str) -> str:
+    messages = {
+        "uz": {
+            "analysis": "🎬 AI video tahlili\n\nBu funksiyani Telegram ichida bajara olmaysiz. Siz uchun ContentMaker Studio tayyorladik.\n\nStudio'ga kirish uchun quyidagi tugmani bosing.",
+            "advisor": "🤖 AI bilan suhbat\n\nBu funksiyani Telegram ichida bajara olmaysiz. Siz uchun ContentMaker Studio tayyorladik.\n\nAI bilan suhbatlashish uchun Studio'ga quyidagi tugma orqali kiring.",
+            "seo": "✨ SEO Studio\n\nSEO funksiyasini Telegram ichida bajara olmaysiz. Siz uchun ContentMaker Studio tayyorladik.\n\nSEO yaratish uchun quyidagi tugmani bosing.",
+            "hashtags": "🏷️ Hashtag + Description\n\nBu funksiyani Telegram ichida bajara olmaysiz. Siz uchun ContentMaker Studio tayyorladik.\n\nKontent yaratish uchun quyidagi tugmani bosing.",
+        },
+        "en": {
+            "analysis": "🎬 AI Video Analysis\n\nThis feature is not available inside Telegram chat. We prepared ContentMaker Studio for you.\n\nTap the button below to open Studio.",
+            "advisor": "🤖 AI Chat\n\nThis feature is not available inside Telegram chat. We prepared ContentMaker Studio for you.\n\nTap the button below to chat with AI in Studio.",
+            "seo": "✨ SEO Studio\n\nSEO tools are not available inside Telegram chat. We prepared ContentMaker Studio for you.\n\nTap the button below to create SEO content.",
+            "hashtags": "🏷️ Hashtag + Description\n\nThis feature is not available inside Telegram chat. We prepared ContentMaker Studio for you.\n\nTap the button below to create content.",
+        },
+        "ru": {
+            "analysis": "🎬 AI-анализ видео\n\nЭта функция недоступна в чате Telegram. Мы подготовили для вас ContentMaker Studio.\n\nНажмите кнопку ниже, чтобы открыть Studio.",
+            "advisor": "🤖 AI-чат\n\nЭта функция недоступна в чате Telegram. Мы подготовили для вас ContentMaker Studio.\n\nНажмите кнопку ниже, чтобы общаться с ИИ в Studio.",
+            "seo": "✨ SEO Studio\n\nSEO-инструменты недоступны в чате Telegram. Мы подготовили для вас ContentMaker Studio.\n\nНажмите кнопку ниже, чтобы создать SEO-контент.",
+            "hashtags": "🏷️ Хэштеги + описание\n\nЭта функция недоступна в чате Telegram. Мы подготовили для вас ContentMaker Studio.\n\nНажмите кнопку ниже, чтобы создать контент.",
+        },
+    }
+    return messages.get(language, messages["uz"])[feature]
+
+
 async def menu_router(message: Message, state: FSMContext) -> None:
     if db is None or message.from_user is None or message.text is None:
         return
@@ -1772,13 +1796,14 @@ async def menu_router(message: Message, state: FSMContext) -> None:
     if action is None:
         await show_chat_panel(message, message.from_user.id, TEXTS[language]["unknown"], reply_markup=main_menu(language))
         return
-    if action == "hashtags":
+    if action in {"hashtags", "seo", "analysis", "advisor"}:
         await state.clear()
-        await show_chat_panel(message, message.from_user.id, CONTENT_FLOW_TEXT[language]["choose_platform"], reply_markup=content_platform_keyboard())
-        return
-    if action == "seo":
-        await state.clear()
-        await show_chat_panel(message, message.from_user.id, SEO_FLOW_TEXT[language]["platform"], reply_markup=seo_platform_keyboard())
+        await show_chat_panel(
+            message,
+            message.from_user.id,
+            studio_redirect_text(language, action),
+            reply_markup=studio_launch_keyboard(),
+        )
         return
     if action == "video":
         await state.set_state(DownloaderStates.waiting_for_url)
