@@ -35,3 +35,28 @@ The frontend does not authenticate users by reading `initDataUnsafe`; it require
 ## Design
 
 Winter editorial direction: deep pine palette, muted silver and champagne accents, subtle snow motion, restrained glass surfaces, and custom inline SVG / Lucide SVG icons. No emoji glyphs are used in the Mini App UI.
+
+
+## Backend API
+
+The FastAPI application is hosted in the same FadeHost process as the Telegram polling bot. The bot starts Uvicorn on the hosting platform's `PORT` (local fallback: `8000`).
+
+Available routes:
+
+- `GET /health` — process/API health check.
+- `POST /api/telegram/auth` — validates raw Telegram `initData`, checks blocked status, upserts the Telegram user, and returns their current plan.
+- `POST /api/video/analyze` — accepts an MP4/MOV/WEBM multipart upload up to 20 MB, checks AI quota, analyzes with Gemini, and stores the result.
+- `POST /api/seo/generate` — creates platform-specific SEO content and stores the result.
+- `POST /api/advisor/chat` — Creator/Ultimate-only AI advisor with a 15-minute in-memory session.
+
+### FadeHost environment
+
+Keep the existing bot variables and add:
+
+- `MINIAPP_ALLOWED_ORIGINS` — the exact Vercel HTTPS origin, e.g. `https://your-miniapp.vercel.app`.
+- `API_HOST=0.0.0.0` (optional; this is the default).
+- The hosting platform's `PORT` is detected automatically.
+
+Never put `BOT_TOKEN`, Gemini credentials, or the Supabase service-role/secret key in Vercel variables or frontend code. The API validates Telegram's HMAC signature and rejects stale initData before trusting the user.
+
+Advisor chat history is currently held in process memory and resets when the hosting process restarts. The existing Telegram bot remains a polling worker in the same process.

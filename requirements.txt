@@ -4,3 +4,6 @@ google-genai==3.6.1
 python-dotenv==1.2.1
 imageio-ffmpeg==0.6.0
 yt-dlp[default]==2026.11.23
+fastapi==0.165.0
+uvicorn==0.55.0
+python-multipart==0.0.34
