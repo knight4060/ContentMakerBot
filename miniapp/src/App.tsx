@@ -113,7 +113,22 @@ export default function App() {
         {section==="home"&&<div className="home-view">
           <div className="hero">
             <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-line"></span> WINTER CREATOR EDITION</div><h1>{greeting},<br/><em>{firstName}.</em></h1><p>G‘oyangizni kuchli kontentga aylantiring. Tahlil qiling, optimallashtiring va keyingi qadamingizni aniqlang.</p><button className="primary-button" onClick={()=>switchTo("analysis")}>Ishni boshlash <ArrowUpRight size={17}/></button></div>
-            <div className="hero-art"><div className="halo halo-one"></div><div className="halo halo-two"></div><div className="tree-shape"><span></span><span></span><span></span><i></i></div><div className="art-star"><Sparkles size={19}/></div><div className="art-caption"><span>01 / CREATE</span><b>Make it<br/>matter.</b></div><div className="art-glass"></div></div>
+            <div className="hero-art">
+              <div className="holiday-emblem" aria-hidden="true">
+                <svg viewBox="0 0 320 320" role="img">
+                  <circle cx="160" cy="160" r="151" className="emblem-ring"/>
+                  <path d="M74 104C83 52 132 34 190 48c24 6 42 20 57 39-26-4-43 5-60 22-28 27-57 38-113 31Z" className="hat-red"/>
+                  <path d="M73 111c29-15 44-38 58-59-2 28-13 48-29 64 24-17 47-22 68-18-23 11-39 27-48 47Z" className="hat-shade"/>
+                  <path d="M66 119c20-20 38-23 61-21 18-26 43-34 66-22 24-18 55-6 63 19 22 5 31 24 25 42-8 24-35 30-59 25-28 17-55 13-76-1-28 16-61 8-72-15-18-1-27-14-8-27Z" className="hat-trim"/>
+                  <path d="M48 139c-14 1-22 11-20 23-13 13-5 35 13 37 13 15 39 10 43-8 17-14 7-38-10-42-5-9-15-13-26-10Z" className="pom"/>
+                  <text x="158" y="238" textAnchor="middle" className="emblem-letter">C</text>
+                  <path d="M250 224l-17 24h10l-17 18h13l-9 13h35l-9-13h13l-17-18h10Z" className="emblem-tree"/>
+                  <path d="M48 273q42-18 84 0t84 0 56 0v25H48Z" className="emblem-snow"/>
+                  <path d="M244 84v25m-12-13 12 13 12-13m-12 13v16m-17-16 17 16 17-16" className="emblem-flake"/>
+                  <circle cx="80" cy="65" r="3" className="emblem-dot"/><circle cx="222" cy="52" r="3" className="emblem-dot"/><circle cx="276" cy="157" r="3" className="emblem-dot"/>
+                </svg>
+              </div>
+            </div>
             <div className="hero-index">CM — 2026 <span>·</span> STUDIO</div>
           </div>
           <div className="section-heading"><div><span className="eyebrow muted">YOUR WORKSPACE</span><h2>Ijodiy vositalar</h2></div><span className="section-note">Barcha kerakli vositalar bir joyda</span></div>
