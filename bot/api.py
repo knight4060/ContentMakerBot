@@ -153,6 +153,11 @@ def create_app(
                 else trial.get("trial_ends_at") if plan == "creator_trial"
                 else None
             )
+            advisor_allowed = await can_use_advisor(telegram_id)
+            advisor_remaining = (
+                int((await database.advisor_quota_action(telegram_id, "status")).get("remaining_seconds", ADVISOR_DAILY_LIMIT_SECONDS))
+                if advisor_allowed else ADVISOR_DAILY_LIMIT_SECONDS
+            )
             return {
                 "user": {
                     "id": telegram_id,
@@ -162,8 +167,8 @@ def create_app(
                 },
                 "plan": plan,
                 "expires_at": expires_at,
-                "advisor_allowed": await can_use_advisor(telegram_id),
-                "advisor_remaining_seconds": int((await database.advisor_quota_action(telegram_id, "status")).get("remaining_seconds", ADVISOR_DAILY_LIMIT_SECONDS)),
+                "advisor_allowed": advisor_allowed,
+                "advisor_remaining_seconds": advisor_remaining,
             }
         except Exception as exc:
             logger.exception("Mini App entitlement lookup failed")
