@@ -28,6 +28,12 @@ class SeoRequest(BaseModel):
     language: str
 
 
+class ContentRequest(BaseModel):
+    topic: str = Field(min_length=1, max_length=2000)
+    platform: str
+    language: str
+
+
 class AdvisorRequest(BaseModel):
     message: str = Field(min_length=1, max_length=3000)
 
@@ -78,6 +84,7 @@ def create_app(
     record_ai_use,
 ) -> FastAPI:
     from bot.ai_seo import generate_seo_content
+    from bot.ai_content import generate_caption_and_hashtags
     from bot.ai_video import analyze_video
     from google import genai
 
@@ -264,6 +271,45 @@ def create_app(
         except Exception as exc:
             logger.exception("Mini App SEO generation failed")
             raise HTTPException(status_code=502, detail="SEO yaratishda xatolik yuz berdi.") from exc
+
+    @app.post("/api/content/generate")
+    async def content_generate(
+        payload: ContentRequest,
+        authorization: str | None = Header(default=None),
+    ):
+        user = await authenticated_user(authorization)
+        telegram_id = int(user["id"])
+        if not settings.gemini_api_key:
+            raise HTTPException(status_code=503, detail="Gemini API hozircha sozlanmagan.")
+        if payload.platform not in {"instagram", "youtube", "tiktok"}:
+            raise HTTPException(status_code=422, detail="Platforma noto'g'ri tanlangan.")
+        if payload.language not in {"uz", "en", "ru"}:
+            raise HTTPException(status_code=422, detail="Natija tili noto'g'ri tanlangan.")
+        use_bonus = await require_ai_quota(telegram_id)
+        try:
+            caption, hashtags = await asyncio.to_thread(
+                generate_caption_and_hashtags,
+                payload.topic,
+                payload.platform,
+                payload.language,
+                settings.gemini_api_key,
+                settings.gemini_model,
+            )
+            await record_ai_use(telegram_id, use_bonus)
+            result = f"{caption}\n\n{hashtags}"
+            try:
+                await database.save_ai_analysis(
+                    telegram_id, "hashtag_description", payload.platform,
+                    payload.language, result,
+                )
+            except Exception:
+                logger.exception("Could not save Mini App hashtag/description history")
+            return {"caption": caption, "hashtags": hashtags}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("Mini App hashtag/description generation failed")
+            raise HTTPException(status_code=502, detail="Hashtag va description yaratishda xatolik yuz berdi.") from exc
 
     @app.post("/api/advisor/start")
     async def advisor_start(authorization: str | None = Header(default=None)):
