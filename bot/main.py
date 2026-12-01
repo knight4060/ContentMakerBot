@@ -72,15 +72,22 @@ def format_report_for_telegram(report: str) -> str:
 
 
 
+def studio_launch_keyboard(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
+    """Attach the Mini App launch button directly below the current bot message."""
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, [
+        InlineKeyboardButton(text="🚀 ContentMaker Studio", web_app=WebAppInfo(url=settings.miniapp_url))
+    ]])
+
+
 def audio_button(token: str, language: str) -> InlineKeyboardMarkup:
     labels = {
         "uz": "🎧 Audio eshitish",
         "en": "🎧 Listen to audio",
         "ru": "🎧 Прослушать аудио",
     }
-    return InlineKeyboardMarkup(inline_keyboard=[[
+    return studio_launch_keyboard([
         InlineKeyboardButton(text=labels.get(language, labels["uz"]), callback_data=f"tts:{token}")
-    ]])
+    ])
 
 class AdvisorStates(StatesGroup):
     active = State()
@@ -401,9 +408,9 @@ async def generate_and_send_seo(message: Message, state: FSMContext, language: s
             except Exception:
                 logger.exception("Could not save SEO history")
         await state.update_data(seo_result=result)
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        keyboard = studio_launch_keyboard([
             InlineKeyboardButton(text=SEO_FLOW_TEXT[language]["again"], callback_data="seo_regen")
-        ]])
+        ])
         await edit_or_send(status, html.escape(result), parse_mode="HTML", reply_markup=keyboard)
         await state.set_state(None)
     except Exception:
@@ -869,10 +876,10 @@ async def answer_advisor(message: Message, state: FSMContext, language: str) -> 
             reply = "Savolingizni biroz boshqacha yozib ko‘ring."
         history.append({"role": "model", "parts": [{"text": reply}]})
         await state.update_data(advisor_history=history[-12:])
-        await message.answer(reply[:4000])
+        await message.answer(reply[:4000], reply_markup=studio_launch_keyboard())
     except Exception:
         logger.exception("ContentMaker AI advisor request failed")
-        await message.answer("⚠️ Javob tayyorlashda xatolik yuz berdi. Qayta urinib ko‘ring.")
+        await message.answer("⚠️ Javob tayyorlashda xatolik yuz berdi. Qayta urinib ko‘ring.", reply_markup=studio_launch_keyboard())
 
 
 @router.message(AdvisorStates.active, F.text)
@@ -890,7 +897,7 @@ async def advisor_chat_message(message: Message, state: FSMContext) -> None:
         language = await get_language(message.from_user.id)
         await message.answer(
             "⏰ 15 daqiqalik maslahat vaqti tugadi. Suhbatni qayta boshlash uchun «🤖 AI bilan maslahat» tugmasini bosing.",
-            reply_markup=main_menu(language),
+            reply_markup=studio_launch_keyboard(),
         )
         return
     language = await get_language(message.from_user.id)
@@ -1779,7 +1786,7 @@ async def menu_router(message: Message, state: FSMContext) -> None:
         return
     if action == "analysis":
         await state.set_state(AnalysisStates.waiting_for_video)
-        await show_chat_panel(message, message.from_user.id, TEXTS[language]["analysis"], reply_markup=main_menu(language))
+        await show_chat_panel(message, message.from_user.id, TEXTS[language]["analysis"], reply_markup=studio_launch_keyboard())
         return
     if action == "plans":
         await show_subscriptions(message)
@@ -1793,7 +1800,7 @@ async def menu_router(message: Message, state: FSMContext) -> None:
             await show_chat_panel(
                 message, message.from_user.id,
                 "🔒 «AI bilan maslahat» faqat faol Creator va Ultimate obunachilari uchun mavjud. Tarifni ko‘rish: /subscribe",
-                reply_markup=main_menu(language),
+                reply_markup=studio_launch_keyboard(),
             )
             return
         await state.set_state(AdvisorStates.active)
@@ -1804,7 +1811,7 @@ async def menu_router(message: Message, state: FSMContext) -> None:
             "Savolingizni bering. Men tavsiyalarga chiqish imkoniyatini oshirish "
             "va hashtaglarni to‘g‘ri tanlash bo‘yicha maslahat beraman.\n\n"
             "⏳ Suhbat vaqti: 15 daqiqa.",
-            reply_markup=main_menu(language),
+            reply_markup=studio_launch_keyboard(),
         )
         return
     if action == "settings":
