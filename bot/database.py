@@ -352,3 +352,21 @@ class Database:
             lambda: self._client.table("sponsor_channels").delete()
             .eq("id", sponsor_id).execute()
         )
+
+
+    async def advisor_quota_action(self, telegram_id: int, action: str) -> dict[str, Any]:
+        """Atomically start, stop, or inspect a user's Asia/Tashkent daily advisor quota."""
+        if action not in {"start", "stop", "status"}:
+            raise ValueError("Unsupported advisor quota action")
+        response = await asyncio.to_thread(
+            lambda: self._client.rpc(
+                "advisor_daily_quota_action",
+                {"p_telegram_id": telegram_id, "p_action": action},
+            ).execute()
+        )
+        data = getattr(response, "data", None)
+        if isinstance(data, list):
+            data = data[0] if data else None
+        if not isinstance(data, dict):
+            raise RuntimeError("Advisor quota RPC returned an invalid response")
+        return data
