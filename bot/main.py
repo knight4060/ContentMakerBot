@@ -216,11 +216,19 @@ CONTENT_FLOW_TEXT = {
 }
 
 
+def miniapp_launch_row() -> list[InlineKeyboardButton]:
+    return [InlineKeyboardButton(
+        text="🚀 ContentMaker Studio",
+        web_app=WebAppInfo(url=settings.miniapp_url),
+    )]
+
+
 def content_platform_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Instagram Reels", callback_data="content_platform:instagram")],
         [InlineKeyboardButton(text="YouTube Shorts", callback_data="content_platform:youtube")],
         [InlineKeyboardButton(text="TikTok", callback_data="content_platform:tiktok")],
+        miniapp_launch_row(),
     ])
 
 
@@ -240,6 +248,7 @@ def content_result_keyboard(caption: str, hashtags: str, language: str) -> Inlin
             InlineKeyboardButton(text=labels["copy_tags"], copy_text=CopyTextButton(text=hashtags)),
         ],
         [InlineKeyboardButton(text=labels["again"], callback_data="content_regen")],
+        miniapp_launch_row(),
     ])
 
 
@@ -349,6 +358,7 @@ def seo_platform_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="YouTube", callback_data="seo_platform:youtube")],
         [InlineKeyboardButton(text="TikTok", callback_data="seo_platform:tiktok")],
         [InlineKeyboardButton(text="Pinterest", callback_data="seo_platform:pinterest")],
+        miniapp_launch_row(),
     ])
 
 
@@ -357,7 +367,7 @@ def seo_language_keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="🇺🇿 O‘zbekcha", callback_data="seo_language:uz"),
         InlineKeyboardButton(text="🇬🇧 English", callback_data="seo_language:en"),
         InlineKeyboardButton(text="🇷🇺 Русский", callback_data="seo_language:ru"),
-    ]])
+    ], miniapp_launch_row()])
 
 
 async def generate_and_send_seo(message: Message, state: FSMContext, language: str) -> None:
