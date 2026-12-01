@@ -1,0 +1,168 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity, ArrowDownToLine, ArrowUpRight, Check, ChevronRight, CircleHelp,
+  Clapperboard, Clock3, FileVideo2, Film, Hash, LayoutDashboard, LockKeyhole,
+  MessageCircle, MessageSquareText, PanelTop, Send, Settings2, ShieldCheck,
+  Sparkles, UploadCloud, WandSparkles, X
+} from "lucide-react";
+
+type Section = "home" | "analysis" | "seo" | "advisor";
+type Session = { user: { id: number; first_name: string; username?: string }; plan: string; expires_at?: string };
+type MessageItem = { role: "user" | "assistant"; text: string };
+const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+async function api<T>(path: string, initData: string, options: RequestInit = {}): Promise<T> {
+  if (!API) throw new Error("Backend manzili hali sozlanmagan.");
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", `tma ${initData}`);
+  if (!(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${API}${path}`, { ...options, headers });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || body.message || "So‘rov bajarilmadi.");
+  return body as T;
+}
+
+function Mark() {
+  return <div className="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44"><path d="M22 4 7 17h9L5 29h13L9 40l13-7 13 7-9-11h13L28 17h9L22 4Z" /><path d="M22 13v23M16 23l6 4 6-4" /></svg></div>;
+}
+function Snow() {
+  return <div className="snow-layer" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{left:`${(i*37+7)%100}%`,animationDelay:`${(i%7)*-1.8}s`,animationDuration:`${12+(i%6)*3}s`,opacity:.18+(i%4)*.1}} />)}</div>;
+}
+function IconTile({children, tone="green"}:{children:React.ReactNode;tone?:string}) { return <span className={`icon-tile ${tone}`}>{children}</span>; }
+
+export default function App() {
+  const tg = window.Telegram?.WebApp;
+  const initData = tg?.initData || "";
+  const [section,setSection] = useState<Section>("home");
+  const [session,setSession] = useState<Session|null>(null);
+  const [authState,setAuthState] = useState<"loading"|"ready"|"preview"|"error">("loading");
+  const [authError,setAuthError] = useState("");
+  const [video,setVideo] = useState<File|null>(null);
+  const [analysis,setAnalysis] = useState("");
+  const [seoTopic,setSeoTopic] = useState("");
+  const [platform,setPlatform] = useState("instagram");
+  const [seoLanguage,setSeoLanguage] = useState("uz");
+  const [seoResult,setSeoResult] = useState("");
+  const [advisorInput,setAdvisorInput] = useState("");
+  const [messages,setMessages] = useState<MessageItem[]>([]);
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const firstName = session?.user.first_name || tg?.initDataUnsafe?.user?.first_name || "Creator";
+  const plan = session?.plan || "Tekshirilmoqda";
+
+  useEffect(()=>{
+    if (!tg) { setAuthState("preview"); return; }
+    tg.ready(); tg.expand();
+    tg.setHeaderColor("#071b18"); tg.setBackgroundColor("#071b18");
+    if (!initData) { setAuthState("error"); setAuthError("Telegram autentifikatsiya ma’lumoti topilmadi. Ilovani bot ichidan oching."); return; }
+    api<Session>("/api/telegram/auth",initData,{method:"POST",body:JSON.stringify({})})
+      .then(data=>{setSession(data);setAuthState("ready");})
+      .catch(error=>{setAuthState("error");setAuthError(error instanceof Error?error.message:"Telegram orqali kirish amalga oshmadi.");});
+  },[]);
+  useEffect(()=>{chatEnd.current?.scrollIntoView({behavior:"smooth"});},[messages]);
+  const greeting = useMemo(()=>new Date().getHours()<12?"Xayrli tong":new Date().getHours()<18?"Xayrli kun":"Xayrli kech",[]);
+  const notify=(text:string)=>{setNotice(text);window.setTimeout(()=>setNotice(""),3600);};
+  const switchTo=(next:Section)=>{tg?.HapticFeedback?.impactOccurred("light");setSection(next);setNotice("");};
+
+  async function runAnalysis() {
+    if(!video) { notify("Avval video faylini tanlang."); return; }
+    if(!initData) { notify("Tahlil uchun Telegram ichidan kirish kerak."); return; }
+    const form=new FormData();form.append("video",video);
+    setBusy(true);setAnalysis("");
+    try { const data=await api<{result:string}>("/api/video/analyze",initData,{method:"POST",body:form});setAnalysis(data.result); }
+    catch(e){notify(e instanceof Error?e.message:"Video tahlilida xatolik.");}
+    finally{setBusy(false);}
+  }
+  async function runSeo() {
+    if(!seoTopic.trim()) { notify("Video mavzusini kiriting.");return; }
+    if(!initData) {notify("SEO yaratish uchun Telegram ichidan kirish kerak.");return;}
+    setBusy(true);setSeoResult("");
+    try {const data=await api<{result:string}>("/api/seo/generate",initData,{method:"POST",body:JSON.stringify({topic:seoTopic,platform,language:seoLanguage})});setSeoResult(data.result);}
+    catch(e){notify(e instanceof Error?e.message:"SEO yaratishda xatolik.");}
+    finally{setBusy(false);}
+  }
+  async function sendAdvisor() {
+    const text=advisorInput.trim();if(!text||busy)return;
+    setMessages(prev=>[...prev,{role:"user",text}]);setAdvisorInput("");setBusy(true);
+    try {const data=await api<{reply:string}>("/api/advisor/chat",initData,{method:"POST",body:JSON.stringify({message:text})});setMessages(prev=>[...prev,{role:"assistant",text:data.reply}]);}
+    catch(e){setMessages(prev=>[...prev,{role:"assistant",text:e instanceof Error?e.message:"Javob olishda xatolik."}]);}
+    finally{setBusy(false);}
+  }
+
+  return <div className="app-shell">
+    <Snow />
+    <header className="topbar">
+      <div className="brand"><Mark/><span>CONTENT<span className="brand-light">MAKER</span><small>CREATOR STUDIO</small></span></div>
+      <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{firstName.slice(0,1).toUpperCase()}</button></div>
+    </header>
+
+    <main className="main-wrap">
+      <aside className="sidebar">
+        <div className="side-label">WORKSPACE</div>
+        <button className={section==="home"?"nav-item active":"nav-item"} onClick={()=>switchTo("home")}><LayoutDashboard/> <span>Bosh sahifa</span></button>
+        <div className="side-label tools-label">AI TOOLS</div>
+        <button className={section==="analysis"?"nav-item active":"nav-item"} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Video tahlili</span></button>
+        <button className={section==="seo"?"nav-item active":"nav-item"} onClick={()=>switchTo("seo")}><Hash/><span>SEO Studio</span></button>
+        <button className={section==="advisor"?"nav-item active":"nav-item"} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI bilan suhbat</span><span className="new-tag">NEW</span></button>
+        <div className="sidebar-bottom"><div className="winter-card"><div className="winter-orbit"><svg viewBox="0 0 80 80"><path d="M40 8 17 29h14L12 47h19L20 69l20-11 20 11-11-22h19L49 29h14L40 8Z" /></svg></div><span className="winter-kicker">WINTER EDITION</span><strong>Yangi mavsum.<br/>Yangi imkoniyat.</strong><span className="winter-line"></span><small>Kontentingiz uchun yangi bosqich.</small></div><button className="help-link" onClick={()=>notify("Yordam bo‘limi keyingi bosqichda ulanadi.")}><CircleHelp/> Yordam markazi</button></div>
+      </aside>
+
+      <section className="content">
+        <div className="mobile-eyebrow">CONTENTMAKER STUDIO</div>
+        {section==="home"&&<div className="home-view">
+          <div className="hero">
+            <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-line"></span> WINTER CREATOR EDITION</div><h1>{greeting},<br/><em>{firstName}.</em></h1><p>G‘oyangizni kuchli kontentga aylantiring. Tahlil qiling, optimallashtiring va keyingi qadamingizni aniqlang.</p><button className="primary-button" onClick={()=>switchTo("analysis")}>Ishni boshlash <ArrowUpRight size={17}/></button></div>
+            <div className="hero-art"><div className="halo halo-one"></div><div className="halo halo-two"></div><div className="tree-shape"><span></span><span></span><span></span><i></i></div><div className="art-star">✳</div><div className="art-caption"><span>01 / CREATE</span><b>Make it<br/>matter.</b></div><div className="art-glass"></div></div>
+            <div className="hero-index">CM — 2026 <span>·</span> STUDIO</div>
+          </div>
+          <div className="section-heading"><div><span className="eyebrow muted">YOUR WORKSPACE</span><h2>Ijodiy vositalar</h2></div><span className="section-note">Barcha kerakli vositalar bir joyda</span></div>
+          <div className="tool-grid">
+            <button className="tool-card analysis-card" onClick={()=>switchTo("analysis")}><div className="tool-card-top"><IconTile><FileVideo2/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">01 / ANALYZE</span><strong>AI Video tahlili</strong><p>Videongizning hook, montaj va auditoriyaga mosligini baholang.</p><span className="card-link">Tahlilni boshlash <ChevronRight/></span></button>
+            <button className="tool-card seo-card" onClick={()=>switchTo("seo")}><div className="tool-card-top"><IconTile tone="silver"><Hash/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">02 / OPTIMIZE</span><strong>SEO Studio</strong><p>Platformangiz uchun sarlavha, tavsif va qidiruv kalitlarini yarating.</p><span className="card-link">SEO yaratish <ChevronRight/></span></button>
+            <button className="tool-card advisor-card" onClick={()=>switchTo("advisor")}><div className="tool-card-top"><IconTile tone="gold"><MessageSquareText/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CONSULT</span><strong>ContentMaker AI</strong><p>Rekomendatsiya va hashtag strategiyasi bo‘yicha maslahat oling.</p><span className="card-link">Suhbatni ochish <ChevronRight/></span></button>
+          </div>
+          <div className="bottom-note"><ShieldCheck size={15}/> Telegram hisobingiz va obunangiz bilan xavfsiz ishlaydi.</div>
+        </div>}
+
+        {section==="analysis"&&<div className="work-view">
+          <div className="page-heading"><span className="eyebrow muted">01 / VIDEO INTELLIGENCE</span><h1>AI Video <em>tahlili</em></h1><p>Videoni yuklang. ContentMaker uning kuchli va yaxshilash kerak bo‘lgan jihatlarini aniqlaydi.</p></div>
+          <div className="workspace-card">
+            <div className="card-title"><div><span className="eyebrow muted">UPLOAD YOUR VIDEO</span><h3>Video faylini tanlang</h3></div><span className="step-number">01</span></div>
+            <button className={video?"upload-zone selected":"upload-zone"} onClick={()=>fileRef.current?.click()}><input ref={fileRef} type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={e=>setVideo(e.target.files?.[0]||null)}/><span className="upload-icon"><UploadCloud/></span><strong>{video?video.name:"Videoni shu yerga yuklang"}</strong><span>{video?`${(video.size/1024/1024).toFixed(1)} MB · Tanlandi`:"MP4, MOV yoki WEBM · 20 MB gacha"}</span><span className="browse-button">Fayl tanlash</span></button>
+            <div className="form-footer"><span><LockKeyhole size={14}/> Fayl faqat tahlil uchun ishlatiladi.</span><button className="primary-button" disabled={!video||busy} onClick={runAnalysis}>{busy?"Tahlil qilinmoqda...":"Tahlil qilish"} <ArrowUpRight size={17}/></button></div>
+          </div>
+          {analysis&&<div className="result-card"><div className="result-head"><span className="eyebrow muted">ANALYSIS RESULT</span><span className="result-status"><Check size={14}/> Tayyor</span></div><pre>{analysis}</pre><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(analysis)}>Natijani nusxalash <ArrowDownToLine size={15}/></button></div>}
+        </div>}
+
+        {section==="seo"&&<div className="work-view">
+          <div className="page-heading"><span className="eyebrow muted">02 / SEARCH OPTIMIZATION</span><h1>SEO <em>Studio</em></h1><p>Platformani tanlang va video mavzusini kiriting. Sizga tayyor SEO matnini yaratamiz.</p></div>
+          <div className="workspace-card">
+            <div className="card-title"><div><span className="eyebrow muted">01 — PLATFORM</span><h3>Qayerga joylaysiz?</h3></div><span className="step-number">01</span></div>
+            <div className="platform-grid">{[["instagram","Instagram"],["youtube","YouTube"],["tiktok","TikTok"],["pinterest","Pinterest"]].map(([id,label])=><button key={id} className={platform===id?"platform-option chosen":"platform-option"} onClick={()=>setPlatform(id)}><span className="platform-symbol">{id==="instagram"?"IG":id==="youtube"?"YT":id==="tiktok"?"TT":"PI"}</span>{label}{platform===id&&<Check size={15}/>}</button>)}</div>
+            <div className="field-block"><label htmlFor="seo-topic">02 — VIDEO MAVZUSI</label><textarea id="seo-topic" value={seoTopic} onChange={e=>setSeoTopic(e.target.value)} placeholder="Masalan: Minecraft uchun eng yaxshi PvP texture pack..." rows={4}/><div className="field-meta"><span>Qisqacha va aniq yozing</span><span>{seoTopic.length}/2000</span></div></div>
+            <div className="field-block language-field"><label htmlFor="seo-language">03 — NATIJA TILI</label><select id="seo-language" value={seoLanguage} onChange={e=>setSeoLanguage(e.target.value)}><option value="uz">O‘zbekcha</option><option value="en">English</option><option value="ru">Русский</option></select></div>
+            <div className="form-footer"><span><Sparkles size={14}/> Platformaga mos optimallashtirilgan natija</span><button className="primary-button" disabled={!seoTopic.trim()||busy} onClick={runSeo}>{busy?"Yaratilmoqda...":"SEO yaratish"} <ArrowUpRight size={17}/></button></div>
+          </div>
+          {seoResult&&<div className="result-card"><div className="result-head"><span className="eyebrow muted">SEO RESULT</span><span className="result-status"><Check size={14}/> Tayyor</span></div><pre>{seoResult}</pre><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(seoResult)}>Nusxalash <ArrowDownToLine size={15}/></button></div>}
+        </div>}
+
+        {section==="advisor"&&<div className="work-view advisor-view">
+          <div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Kontentingizni o‘stirish strategiyasi haqida suhbatlashing.</p></div>
+          <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> 15:00</span></div>
+            <div className="chat-messages">{messages.length===0&&<div className="welcome-message"><span className="welcome-icon"><Sparkles/></span><h3>Salom, {firstName}.</h3><p>Men video kontentingizni tavsiyalarga chiqarish imkoniyatini oshirish va hashtag strategiyasini yaxshilash bo‘yicha yordam beraman. Nimadan boshlaymiz?</p><div className="suggestions">{["Videom uchun hookni qanday kuchaytiraman?","Qaysi hashtaglar mos keladi?","Auditoriyamni qanday aniqlayman?"].map(q=><button key={q} onClick={()=>setAdvisorInput(q)}>{q}<ArrowUpRight size={14}/></button>)}</div></div>}{messages.map((m,i)=><div key={i} className={`message-row ${m.role}`}><div className="message-bubble">{m.text}</div></div>)}{busy&&<div className="typing"><i></i><i></i><i></i></div>}<div ref={chatEnd}/></div>
+            <form className="chat-input" onSubmit={e=>{e.preventDefault();sendAdvisor();}}><input value={advisorInput} onChange={e=>setAdvisorInput(e.target.value)} placeholder="Savolingizni yozing..." maxLength={2000}/><button disabled={!advisorInput.trim()||busy} aria-label="Yuborish"><Send size={17}/></button></form>
+            <div className="chat-foot">Maslahat sessiyasi 15 daqiqa. Javoblar tavsiya xarakterida.</div>
+          </div>
+        </div>}
+      </section>
+    </main>
+
+    <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button><button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button></nav>
+    {authState==="error"&&<div className="auth-banner"><ShieldCheck size={17}/><span>{authError}</span></div>}
+    {authState==="preview"&&<div className="preview-banner">PREVIEW MODE — Telegram bot ichida ishga tushiring</div>}
+    {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={14}/></button></div>}
+    <footer className="footer"><span>CONTENTMAKER STUDIO</span><span>BUILT FOR CREATORS <i>·</i> 2026</span></footer>
+  </div>;
+}
