@@ -398,6 +398,8 @@ def create_app(
             ])
             session["history"] = history[-12:]
             return {"reply": reply[:4000]}
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.exception("Mini App advisor request failed")
             raise HTTPException(status_code=502, detail="ContentMaker AI javob tayyorlay olmadi.") from exc
