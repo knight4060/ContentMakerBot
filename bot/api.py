@@ -271,9 +271,14 @@ def create_app(
         telegram_id = int(user["id"])
         if not await can_use_advisor(telegram_id):
             raise HTTPException(status_code=403, detail="AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun mavjud.")
-        expires_at = time.time() + ADVISOR_SESSION_SECONDS
-        ADVISOR_SESSIONS[telegram_id] = {"expires_at": expires_at, "history": []}
-        return {"expires_at": expires_at, "duration_seconds": ADVISOR_SESSION_SECONDS}
+        now = time.time()
+        current = ADVISOR_SESSIONS.get(telegram_id)
+        if current and now < float(current.get("expires_at", 0)):
+            expires_at = float(current["expires_at"])
+        else:
+            expires_at = now + ADVISOR_SESSION_SECONDS
+            ADVISOR_SESSIONS[telegram_id] = {"expires_at": expires_at, "history": []}
+        return {"expires_at": expires_at, "duration_seconds": max(0, int(expires_at - now))}
 
     @app.post("/api/advisor/chat")
     async def advisor_chat(
