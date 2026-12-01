@@ -277,3 +277,42 @@ html,body,.app-shell{background:var(--neu-base);color:var(--neu-text)}
  .workspace-card,.result-card,.chat-card{border-radius:15px}
  .mobile-nav{background:#20232a;backdrop-filter:none}
 }
+
+
+/* Motion polish + corrected layered emblem */
+.emblem-letter-shape{fill:#fff;stroke:#090a0d;stroke-width:1.5;stroke-linejoin:round}
+.hat-red{fill:#ed1c2b;stroke:#09090b;stroke-width:2;stroke-linejoin:round}
+.hat-shade{fill:#a90e1b}
+.hat-trim,.pom{fill:#fff;stroke:#101115;stroke-width:2.5;stroke-linejoin:round}
+.emblem-tree{fill:#fff;stroke:#101115;stroke-width:2;stroke-linejoin:round}
+.emblem-snow{fill:#d8d9df;stroke:#fff;stroke-width:2}
+.emblem-flake{fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.emblem-dot{fill:#fff}
+.holiday-emblem{transform-origin:50% 50%;animation:emblem-float 6s ease-in-out infinite;filter:drop-shadow(8px 10px 10px #101217)}
+.animated-hat{transform-origin:72% 36%;animation:hat-sway 5s ease-in-out infinite}
+.animated-flake{transform-origin:76% 30%;animation:flake-turn 18s linear infinite}
+.animated-star{animation:star-twinkle 2.8s ease-in-out infinite}
+.animated-star.delay-1{animation-delay:.9s}
+.animated-star.delay-2{animation-delay:1.7s}
+.hero-copy{animation:content-rise .7s cubic-bezier(.2,.7,.2,1) both}
+.hero-index{animation:content-rise .8s .12s both}
+.tool-card{animation:card-enter .65s both;transition:transform .25s ease,box-shadow .25s ease}
+.tool-card:nth-child(2){animation-delay:.08s}
+.tool-card:nth-child(3){animation-delay:.16s}
+.tool-card:nth-child(4){animation-delay:.24s}
+.tool-card:nth-child(5){animation-delay:.32s}
+.tool-card:nth-child(6){animation-delay:.4s}
+.tool-card:hover{transform:translateY(-5px)}
+.nav-item,.primary-button,.secondary-button,.platform-option,.suggestions button{transition:transform .2s ease,box-shadow .2s ease,background .2s ease}
+.nav-item:hover{transform:translateX(3px)}
+.primary-button:hover,.secondary-button:hover{transform:translateY(-2px)}
+@keyframes emblem-float{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-8px) rotate(.5deg)}}
+@keyframes hat-sway{0%,100%{transform:rotate(0)}50%{transform:rotate(2deg)}}
+@keyframes flake-turn{to{transform:rotate(360deg)}}
+@keyframes star-twinkle{0%,100%{opacity:.45;transform:scale(.8)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes content-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes card-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){
+ .holiday-emblem,.animated-hat,.animated-flake,.animated-star,.hero-copy,.hero-index,.tool-card{animation:none!important}
+ .tool-card,.nav-item,.primary-button,.secondary-button,.platform-option,.suggestions button{transition:none!important}
+}
