@@ -1761,7 +1761,6 @@ async def set_default_platform(callback: CallbackQuery) -> None:
         await callback.message.answer(f"✅ Standart platforma: {platform}")
 
 
-@router.message(F.text)
 def studio_redirect_text(language: str, feature: str) -> str:
     messages = {
         "uz": {
@@ -1786,6 +1785,7 @@ def studio_redirect_text(language: str, feature: str) -> str:
     return messages.get(language, messages["uz"])[feature]
 
 
+@router.message(F.text)
 async def menu_router(message: Message, state: FSMContext) -> None:
     if db is None or message.from_user is None or message.text is None:
         return
