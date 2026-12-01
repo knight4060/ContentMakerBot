@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 logger = logging.getLogger(__name__)
 MAX_VIDEO_BYTES = 20 * 1024 * 1024
 MAX_INIT_DATA_AGE_SECONDS = 24 * 60 * 60
-ADVISOR_SESSION_SECONDS = 15 * 60
+ADVISOR_DAILY_LIMIT_SECONDS = 15 * 60
 ADVISOR_SESSIONS: dict[int, dict[str, object]] = {}
 
 
@@ -153,6 +153,11 @@ def create_app(
                 else trial.get("trial_ends_at") if plan == "creator_trial"
                 else None
             )
+            advisor_allowed = await can_use_advisor(telegram_id)
+            advisor_remaining = (
+                int((await database.advisor_quota_action(telegram_id, "status")).get("remaining_seconds", ADVISOR_DAILY_LIMIT_SECONDS))
+                if advisor_allowed else ADVISOR_DAILY_LIMIT_SECONDS
+            )
             return {
                 "user": {
                     "id": telegram_id,
@@ -162,7 +167,8 @@ def create_app(
                 },
                 "plan": plan,
                 "expires_at": expires_at,
-                "advisor_allowed": await can_use_advisor(telegram_id),
+                "advisor_allowed": advisor_allowed,
+                "advisor_remaining_seconds": advisor_remaining,
             }
         except Exception as exc:
             logger.exception("Mini App entitlement lookup failed")
@@ -317,21 +323,34 @@ def create_app(
         telegram_id = int(user["id"])
         if not await can_use_advisor(telegram_id):
             raise HTTPException(status_code=403, detail="AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun mavjud.")
-        now = time.time()
-        current = ADVISOR_SESSIONS.get(telegram_id)
-        if current and now < float(current.get("expires_at", 0)):
-            expires_at = float(current["expires_at"])
+        quota = await database.advisor_quota_action(telegram_id, "start")
+        remaining = max(0, int(quota.get("remaining_seconds", 0)))
+        if remaining <= 0 or not quota.get("is_active"):
+            raise HTTPException(status_code=429, detail="Bugungi 15 daqiqalik AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring.")
+        if not quota.get("was_active"):
+            ADVISOR_SESSIONS[telegram_id] = {"history": []}
         else:
-            expires_at = now + ADVISOR_SESSION_SECONDS
-            ADVISOR_SESSIONS[telegram_id] = {"expires_at": expires_at, "history": []}
-        return {"expires_at": expires_at, "duration_seconds": max(0, int(expires_at - now))}
+            ADVISOR_SESSIONS.setdefault(telegram_id, {"history": []})
+        expires_at = quota.get("expires_at")
+        return {
+            "expires_at": int(expires_at) if expires_at else None,
+            "duration_seconds": remaining,
+            "remaining_seconds": remaining,
+            "used_seconds": int(quota.get("used_seconds", 0)),
+            "is_active": True,
+        }
 
     @app.post("/api/advisor/stop")
     async def advisor_stop(authorization: str | None = Header(default=None)):
         user = await authenticated_user(authorization)
         telegram_id = int(user["id"])
+        quota = await database.advisor_quota_action(telegram_id, "stop")
         ADVISOR_SESSIONS.pop(telegram_id, None)
-        return {"ok": True}
+        return {
+            "ok": True,
+            "remaining_seconds": max(0, int(quota.get("remaining_seconds", 0))),
+            "used_seconds": int(quota.get("used_seconds", 0)),
+        }
 
     @app.post("/api/advisor/chat")
     async def advisor_chat(
@@ -344,13 +363,11 @@ def create_app(
             raise HTTPException(status_code=503, detail="Gemini API hozircha sozlanmagan.")
         if not await can_use_advisor(telegram_id):
             raise HTTPException(status_code=403, detail="AI maslahatchi uchun Creator yoki Ultimate obunasi kerak.")
-        now = time.time()
-        session = ADVISOR_SESSIONS.get(telegram_id)
-        if not session:
-            raise HTTPException(status_code=409, detail="Avval yangi maslahat sessiyasini boshlang.")
-        if now >= float(session.get("expires_at", 0)):
+        quota = await database.advisor_quota_action(telegram_id, "status")
+        if not quota.get("is_active") or int(quota.get("remaining_seconds", 0)) <= 0:
             ADVISOR_SESSIONS.pop(telegram_id, None)
-            raise HTTPException(status_code=410, detail="15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang.")
+            raise HTTPException(status_code=410, detail="Bugungi 15 daqiqalik AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring.")
+        session = ADVISOR_SESSIONS.setdefault(telegram_id, {"history": []})
         history = list(session.get("history", []))
         language_code = user.get("language_code")
         language = language_code if language_code in {"uz", "en", "ru"} else "uz"
@@ -374,9 +391,10 @@ def create_app(
                 client.close()
         try:
             reply = await asyncio.to_thread(generate_reply)
-            if time.time() >= float(session.get("expires_at", 0)):
+            quota_after = await database.advisor_quota_action(telegram_id, "status")
+            if not quota_after.get("is_active") or int(quota_after.get("remaining_seconds", 0)) <= 0:
                 ADVISOR_SESSIONS.pop(telegram_id, None)
-                raise HTTPException(status_code=410, detail="15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang.")
+                raise HTTPException(status_code=410, detail="Bugungi 15 daqiqalik AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring.")
             if not reply:
                 raise RuntimeError("Gemini returned an empty response")
             history.extend([
@@ -385,6 +403,8 @@ def create_app(
             ])
             session["history"] = history[-12:]
             return {"reply": reply[:4000]}
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.exception("Mini App advisor request failed")
             raise HTTPException(status_code=502, detail="ContentMaker AI javob tayyorlay olmadi.") from exc

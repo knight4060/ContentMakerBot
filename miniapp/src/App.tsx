@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 type Section = "home" | "analysis" | "seo" | "content" | "advisor";
-type Session = { user: { id: number; first_name: string; username?: string; photo_url?: string }; plan: string; expires_at?: string; advisor_allowed: boolean };
+type Session = { user: { id: number; first_name: string; username?: string; photo_url?: string }; plan: string; expires_at?: string; advisor_allowed: boolean; advisor_remaining_seconds?: number };
 type MessageItem = { role: "user" | "assistant"; text: string };
 const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -60,6 +60,7 @@ export default function App() {
   const [messages,setMessages] = useState<MessageItem[]>([]);
   const [advisorExpiresAt,setAdvisorExpiresAt] = useState<number|null>(null);
   const [advisorSecondsLeft,setAdvisorSecondsLeft] = useState(0);
+  const [advisorDailyRemaining,setAdvisorDailyRemaining] = useState(15*60);
   const [advisorStarting,setAdvisorStarting] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
@@ -76,7 +77,7 @@ export default function App() {
     tg.setHeaderColor("#071b18"); tg.setBackgroundColor("#071b18");
     if (!initData) { setAuthState("error"); setAuthError("Telegram autentifikatsiya ma’lumoti topilmadi. Ilovani bot ichidan oching."); return; }
     api<Session>("/api/telegram/auth",initData,{method:"POST",body:JSON.stringify({})})
-      .then(data=>{setSession(data);setAuthState("ready");})
+      .then(data=>{setSession(data);setAdvisorDailyRemaining(Math.max(0,data.advisor_remaining_seconds??15*60));setAuthState("ready");})
       .catch(error=>{setAuthState("error");setAuthError(error instanceof Error?error.message:"Telegram orqali kirish amalga oshmadi.");});
   },[]);
   useEffect(()=>{chatEnd.current?.scrollIntoView({behavior:"smooth"});},[messages]);
@@ -87,9 +88,15 @@ export default function App() {
     setAdvisorStarting(true);
     setMessages([]);
     try {
-      const data=await api<{expires_at:number;duration_seconds?:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
+      const data=await api<{expires_at:number|null;duration_seconds:number;remaining_seconds:number;is_active:boolean}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
+      setAdvisorDailyRemaining(Math.max(0,data.remaining_seconds));
+      if(!data.is_active||!data.expires_at||data.remaining_seconds<=0) {
+        notify("Bugungi 15 daqiqalik AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring.");
+        setAdvisorActive(false);
+        return;
+      }
       setAdvisorExpiresAt(data.expires_at*1000);
-      setAdvisorSecondsLeft(Math.max(0,Math.ceil(data.duration_seconds||15*60)));
+      setAdvisorSecondsLeft(Math.max(0,data.duration_seconds));
       setAdvisorActive(true);
     } catch(e) {
       notify(e instanceof Error?e.message:"AI suhbatni boshlashda xatolik.");
@@ -102,9 +109,6 @@ export default function App() {
     setNotice("");
     if(next==="advisor") {
       if(!session?.advisor_allowed) { notify("AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun."); return; }
-      setAdvisorActive(false);
-      setAdvisorExpiresAt(null);
-      setAdvisorSecondsLeft(0);
       setSection(next);
       return;
     }
@@ -119,6 +123,7 @@ export default function App() {
   },[advisorExpiresAt]);
   const advisorExpired=advisorActive && advisorExpiresAt!==null && advisorSecondsLeft<=0;
   const advisorTimeLabel=`${String(Math.floor(advisorSecondsLeft/60)).padStart(2,"0")}:${String(advisorSecondsLeft%60).padStart(2,"0")}`;
+  const advisorDailyLabel=`${String(Math.floor(advisorDailyRemaining/60)).padStart(2,"0")}:${String(advisorDailyRemaining%60).padStart(2,"0")}`;
 
   async function runAnalysis() {
     if(!video) { notify("Avval video faylini tanlang."); return; }
@@ -148,17 +153,19 @@ export default function App() {
     finally { setBusy(false); }
   }
   async function stopAdvisorSession() {
-    setAdvisorActive(false);setAdvisorExpiresAt(null);setAdvisorSecondsLeft(0);setAdvisorInput("");setMessages([]);
-    try { await api<{ok:boolean}>("/api/advisor/stop",initData,{method:"POST",body:JSON.stringify({})}); }
-    catch(e) { notify(e instanceof Error?e.message:"Suhbatni to‘xtatishda xatolik."); }
+    try {
+      const data=await api<{ok:boolean;remaining_seconds:number}>("/api/advisor/stop",initData,{method:"POST",body:JSON.stringify({})});
+      setAdvisorDailyRemaining(Math.max(0,data.remaining_seconds));
+      setAdvisorActive(false);setAdvisorExpiresAt(null);setAdvisorSecondsLeft(0);setAdvisorInput("");setMessages([]);
+    } catch(e) { notify(e instanceof Error?e.message:"Suhbatni to‘xtatishda xatolik."); }
   }
 
   async function sendAdvisor() {
     const text=advisorInput.trim();if(!text||busy)return;
-    if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); notify("15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang."); return; }
+    if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); setAdvisorDailyRemaining(0); notify("Bugungi AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring."); return; }
     setMessages(prev=>[...prev,{role:"user",text}]);setAdvisorInput("");setBusy(true);
     try {const data=await api<{reply:string}>("/api/advisor/chat",initData,{method:"POST",body:JSON.stringify({message:text})});setMessages(prev=>[...prev,{role:"assistant",text:data.reply}]);}
-    catch(e){const errorText=e instanceof Error?e.message:"Javob olishda xatolik."; if(errorText.includes("15 daqiqalik")||errorText.includes("vaqti tugadi")) setAdvisorSecondsLeft(0); setMessages(prev=>[...prev,{role:"assistant",text:errorText}]);}
+    catch(e){const errorText=e instanceof Error?e.message:"Javob olishda xatolik."; if(errorText.includes("15 daqiqalik")||errorText.includes("vaqti tugadi")){setAdvisorSecondsLeft(0);setAdvisorDailyRemaining(0);} setMessages(prev=>[...prev,{role:"assistant",text:errorText}]);}
     finally{setBusy(false);}
   }
 
@@ -237,13 +244,13 @@ export default function App() {
           {contentResult&&<div className="result-card"><div className="result-head"><span className="eyebrow muted">GENERATED CONTENT</span><span className="result-status"><Check size={14}/> Tayyor</span></div><div className="generated-part"><span className="eyebrow muted">DESCRIPTION</span><p>{contentResult.caption}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.caption)}>Description nusxalash <ArrowDownToLine size={15}/></button></div><div className="generated-part"><span className="eyebrow muted">HASHTAGS</span><p className="hashtag-output">{contentResult.hashtags}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.hashtags)}>Hashtaglarni nusxalash <ArrowDownToLine size={15}/></button></div><button className="secondary-button copy-all" onClick={()=>navigator.clipboard.writeText(contentResult.caption+"\n\n"+contentResult.hashtags)}>Hammasini nusxalash <ArrowDownToLine size={15}/></button></div>}
         </div>}
 
-        {section==="advisor"&&!advisorActive&&<div className="work-view advisor-view"><div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>AI bilan suhbatni boshlash uchun tugmani bosing. Vaqt shundan keyin hisoblanadi.</p></div><div className="session-start-card"><div className="assistant-avatar"><WandSparkles/></div><h2>AI suhbatga tayyormisiz?</h2><p>15 daqiqalik sessiya “Boshlash” tugmasi bosilganda boshlanadi.</p><button className="primary-button" disabled={advisorStarting} onClick={()=>void startAdvisorSession()}>{advisorStarting?"Ulanmoqda...":"Boshlash"}<ArrowUpRight size={17}/></button></div></div>}
+        {section==="advisor"&&!advisorActive&&<div className="work-view advisor-view"><div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Har kuni jami 15 daqiqa. To‘xtatib qayta boshlash qolgan vaqtni yangilamaydi.</p></div><div className="session-start-card"><div className="assistant-avatar"><WandSparkles/></div><h2>AI suhbatga tayyormisiz?</h2><p>Bugun qolgan vaqtingiz: <strong>{advisorDailyLabel}</strong></p><button className="primary-button" disabled={advisorStarting||advisorDailyRemaining<=0} onClick={()=>void startAdvisorSession()}>{advisorStarting?"Ulanmoqda...":advisorDailyRemaining<=0?"Kunlik limit tugadi":"Boshlash"}<ArrowUpRight size={17}/></button></div></div>}
         {section==="advisor"&&advisorActive&&<div className="work-view advisor-view">
           <div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Kontentingizni o‘stirish strategiyasi haqida suhbatlashing.</p></div>
           <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> {advisorTimeLabel}</span><button className="chat-stop-button" onClick={()=>void stopAdvisorSession()}>To‘xtatish <X size={13}/></button></div>
             <div className="chat-messages">{messages.length===0&&<div className="welcome-message"><span className="welcome-icon"><Sparkles/></span><h3>Salom, {firstName}.</h3><p>Men video kontentingizni tavsiyalarga chiqarish imkoniyatini oshirish va hashtag strategiyasini yaxshilash bo‘yicha yordam beraman. Nimadan boshlaymiz?</p><div className="suggestions">{["Videom uchun hookni qanday kuchaytiraman?","Qaysi hashtaglar mos keladi?","Auditoriyamni qanday aniqlayman?"].map(q=><button key={q} onClick={()=>setAdvisorInput(q)}>{q}<ArrowUpRight size={14}/></button>)}</div></div>}{messages.map((m,i)=><div key={i} className={`message-row ${m.role}`}><div className="message-bubble">{m.text}</div></div>)}{busy&&<div className="typing"><i></i><i></i><i></i></div>}<div ref={chatEnd}/></div>
             <form className="chat-input" onSubmit={e=>{e.preventDefault();sendAdvisor();}}><input value={advisorInput} onChange={e=>setAdvisorInput(e.target.value)} placeholder={advisorExpired?"Suhbat vaqti tugadi":"Savolingizni yozing..."} maxLength={2000} disabled={advisorExpired||advisorStarting}/><button disabled={!advisorInput.trim()||busy||advisorExpired||advisorStarting} aria-label="Yuborish"><Send size={17}/></button></form>
-            <div className="chat-foot">{advisorStarting?"Suhbat boshlanmoqda...":advisorExpired?"15 daqiqalik sessiya tugadi. Yangi suhbatni boshlash uchun AI bilan suhbat bo‘limiga qayta kiring.":"Sessiya 15 daqiqadan so‘ng avtomatik tugaydi. Vaqt javoblar orasida yangilanmaydi."}</div>
+            <div className="chat-foot">{advisorStarting?"Suhbat boshlanmoqda...":advisorExpired?"Bugungi AI suhbat limitingiz tugadi. Ertaga qayta urinib ko‘ring.":"Kunlik limit: 15 daqiqa. To‘xtatish orqali sarflanmagan vaqtni saqlab qolasiz."}</div>
           </div>
         </div>}
       </section>
