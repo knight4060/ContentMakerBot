@@ -92,7 +92,6 @@ export default function App() {
   }
 
   return <div className="app-shell">
-    <Snow />
     <header className="topbar">
       <div className="brand"><Mark/><span>CONTENT<span className="brand-light">MAKER</span><small>CREATOR STUDIO</small></span></div>
       <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{firstName.slice(0,1).toUpperCase()}</button></div>
@@ -106,7 +105,7 @@ export default function App() {
         <button className={section==="analysis"?"nav-item active":"nav-item"} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Video tahlili</span></button>
         <button className={section==="seo"?"nav-item active":"nav-item"} onClick={()=>switchTo("seo")}><Hash/><span>SEO Studio</span></button>
         <button className={section==="advisor"?"nav-item active":"nav-item"} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI bilan suhbat</span><span className="new-tag">NEW</span></button>
-        <div className="sidebar-bottom"><div className="winter-card"><div className="winter-orbit"><svg viewBox="0 0 80 80"><path d="M40 8 17 29h14L12 47h19L20 69l20-11 20 11-11-22h19L49 29h14L40 8Z" /></svg></div><span className="winter-kicker">WINTER EDITION</span><strong>Yangi mavsum.<br/>Yangi imkoniyat.</strong><span className="winter-line"></span><small>Kontentingiz uchun yangi bosqich.</small></div><button className="help-link" onClick={()=>notify("Yordam bo‘limi keyingi bosqichda ulanadi.")}><CircleHelp/> Yordam markazi</button></div>
+        <div className="sidebar-bottom"><div className="winter-card"><div className="winter-orbit"><svg viewBox="0 0 80 80"><path d="M40 8 17 29h14L12 47h19L20 69l20-11 20 11-11-22h19L49 29h14L40 8Z" /></svg></div><span className="winter-kicker">CREATOR WORKSPACE</span><strong>Yangi g‘oyalar.<br/>Kuchli natijalar.</strong><span className="winter-line"></span><small>Barcha ijodiy vositalar bir joyda.</small></div><button className="help-link" onClick={()=>notify("Yordam bo‘limi keyingi bosqichda ulanadi.")}><CircleHelp/> Yordam markazi</button></div>
       </aside>
 
       <section className="content">
