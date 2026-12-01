@@ -150,7 +150,7 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><Mark/><span>CONTENT<span className="brand-light">MAKER</span><small>CREATOR STUDIO</small></span></div>
-      <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" aria-label="Telegram profili" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{session?.user.photo_url?<img src={session.user.photo_url} alt="" referrerPolicy="no-referrer"/>:firstName.slice(0,1).toUpperCase()}</button></div>
+      <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" aria-label="Telegram profili" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{(session?.user.photo_url || tg?.initDataUnsafe?.user?.photo_url)?<img src={session?.user.photo_url || tg?.initDataUnsafe?.user?.photo_url} alt="" referrerPolicy="no-referrer"/>:firstName.slice(0,1).toUpperCase()}</button></div>
     </header>
 
     <main className="main-wrap">
