@@ -123,7 +123,7 @@ export default function App() {
   async function runAnalysis() {
     if(!video) { notify("Avval video faylini tanlang."); return; }
     if(!initData) { notify("Tahlil uchun Telegram ichidan kirish kerak."); return; }
-    const form=new FormData();form.append("video",video);
+    const form=new FormData();form.append("video",video);form.append("language",language);
     setBusy(true);setAnalysis("");
     try { const data=await api<{result:string}>("/api/video/analyze",initData,{method:"POST",body:form});setAnalysis(data.result); }
     catch(e){notify(e instanceof Error?e.message:"Video tahlilida xatolik.");}

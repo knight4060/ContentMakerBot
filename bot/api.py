@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qsl
 
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -171,6 +171,7 @@ def create_app(
     @app.post("/api/video/analyze")
     async def video_analyze(
         video: UploadFile = File(...),
+        language: str = Form(default="uz"),
         authorization: str | None = Header(default=None),
     ):
         user = await authenticated_user(authorization)
@@ -203,8 +204,7 @@ def create_app(
                     temp.write(chunk)
             if total == 0:
                 raise HTTPException(status_code=400, detail="Video fayli bo'sh.")
-            language_code = user.get("language_code")
-            language = language_code if language_code in {"uz", "en", "ru"} else "uz"
+            language = language if language in {"uz", "en", "ru"} else "uz"
             result = await asyncio.to_thread(
                 analyze_video,
                 temp_path,
