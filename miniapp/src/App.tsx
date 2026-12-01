@@ -87,7 +87,7 @@ export default function App() {
     setAdvisorStarting(true);
     setMessages([]);
     try {
-      const data=await api<{expires_at:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
+      const data=await api<{expires_at:number;duration_seconds?:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
       setAdvisorExpiresAt(data.expires_at*1000);
       setAdvisorSecondsLeft(Math.max(0,Math.ceil(data.duration_seconds||15*60)));
       setAdvisorActive(true);
