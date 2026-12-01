@@ -1838,7 +1838,15 @@ async def main() -> None:
 
     api_port = int(os.getenv("PORT", "8000"))
     api_host = os.getenv("API_HOST", "0.0.0.0")
-    api_app = create_app(db, settings)
+    api_app = create_app(
+        db,
+        settings,
+        advisor_system_prompt=advisor_system_prompt,
+        can_use_advisor=can_use_advisor,
+        can_use_ai=can_use_ai,
+        get_ai_entitlement=get_ai_entitlement,
+        record_ai_use=record_ai_use,
+    )
     api_server = uvicorn.Server(
         uvicorn.Config(
             api_app,
