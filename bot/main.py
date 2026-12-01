@@ -18,7 +18,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from google import genai
 from google.genai import types
 
-from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, ReplyKeyboardMarkup
+from aiogram.types import BufferedInputFile, BotCommand, CallbackQuery, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, MenuButtonWebApp, Message, PreCheckoutQuery, ReplyKeyboardMarkup, WebAppInfo
 from aiogram.exceptions import TelegramBadRequest
 
 from bot.ai_video import analyze_video
@@ -1820,6 +1820,12 @@ async def main() -> None:
     db = Database(settings.supabase_url, settings.supabase_service_role_key)
     bot = Bot(token=settings.bot_token)
     ACTIVE_BOT = bot
+    await bot.set_chat_menu_button(
+        menu_button=MenuButtonWebApp(
+            text="ContentMaker Studio",
+            web_app=WebAppInfo(url=settings.miniapp_url),
+        )
+    )
     await bot.set_my_commands([
         BotCommand(command="start", description="Botni ishga tushirish"),
         BotCommand(command="subscribe", description="Obuna tariflarini ko‘rish"),
