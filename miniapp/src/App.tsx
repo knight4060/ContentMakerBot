@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 type Section = "home" | "analysis" | "seo" | "content" | "advisor";
-type Session = { user: { id: number; first_name: string; username?: string }; plan: string; expires_at?: string; advisor_allowed: boolean };
+type Session = { user: { id: number; first_name: string; username?: string; photo_url?: string }; plan: string; expires_at?: string; advisor_allowed: boolean };
 type MessageItem = { role: "user" | "assistant"; text: string };
 const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -150,7 +150,7 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><Mark/><span>CONTENT<span className="brand-light">MAKER</span><small>CREATOR STUDIO</small></span></div>
-      <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{firstName.slice(0,1).toUpperCase()}</button></div>
+      <div className="top-actions"><span className={`connection-dot ${authState}`}></span><span className="connection-label">{authState==="ready"?"Telegram ulandi":authState==="preview"?"Preview":authState==="loading"?"Ulanmoqda":"Tekshirish kerak"}</span><button className="avatar" aria-label="Telegram profili" onClick={()=>notify("Telegram profilingiz bilan kirish boshqariladi.")}>{(session?.user.photo_url || tg?.initDataUnsafe?.user?.photo_url)?<img src={session?.user.photo_url || tg?.initDataUnsafe?.user?.photo_url} alt="" referrerPolicy="no-referrer"/>:firstName.slice(0,1).toUpperCase()}</button></div>
     </header>
 
     <main className="main-wrap">

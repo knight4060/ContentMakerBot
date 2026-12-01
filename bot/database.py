@@ -102,6 +102,18 @@ class Database:
             .upsert(payload, on_conflict="telegram_id,usage_date").execute()
         )
 
+    async def get_daily_source_count(self, telegram_id: int, source_type: str) -> int:
+        from datetime import datetime, time, timezone
+        now = datetime.now(timezone.utc)
+        day_start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
+        response = await asyncio.to_thread(
+            lambda: self._client.table("ai_analyses").select("id", count="exact")
+            .eq("telegram_id", telegram_id).eq("source_type", source_type)
+            .gte("created_at", day_start.isoformat()).lt("created_at", now.isoformat())
+            .limit(1).execute()
+        )
+        return int(response.count or 0)
+
     async def get_recent_analyses(self, telegram_id: int, limit: int = 5) -> list[dict[str, Any]]:
         response = await asyncio.to_thread(
             lambda: self._client.table("ai_analyses").select(

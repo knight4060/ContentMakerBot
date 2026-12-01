@@ -509,3 +509,12 @@ html,body,.app-shell{background:var(--neu-base);color:var(--neu-text)}
 .platform-option{justify-content:flex-start;gap:9px;}
 .platform-option>svg{margin-left:auto;flex:0 0 auto;}
 .platform-option.chosen .platform-brand-icon{color:#e1f0e3;}
+
+
+/* Platform selector alignment and Telegram profile photo */
+.content-platform-grid .platform-option{flex-direction:row;flex-wrap:nowrap;white-space:nowrap;justify-content:center;gap:8px;min-width:0}
+.content-platform-grid .platform-option .platform-brand-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:18px}
+.content-platform-grid .platform-option .platform-brand-icon svg{display:block;width:18px;height:18px;flex:none}
+.content-platform-grid .platform-option>svg{flex:0 0 15px;width:15px;height:15px}
+.avatar{overflow:hidden;padding:0;display:grid;place-items:center}
+.avatar img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}

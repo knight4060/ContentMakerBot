@@ -158,6 +158,7 @@ def create_app(
                     "id": telegram_id,
                     "first_name": str(user.get("first_name") or "Creator")[:128],
                     "username": user.get("username"),
+                    "photo_url": user.get("photo_url"),
                 },
                 "plan": plan,
                 "expires_at": expires_at,
@@ -247,7 +248,12 @@ def create_app(
             raise HTTPException(status_code=422, detail="Platforma noto'g'ri tanlangan.")
         if payload.language not in {"uz", "en", "ru"}:
             raise HTTPException(status_code=422, detail="Natija tili noto'g'ri tanlangan.")
-        use_bonus = await require_ai_quota(telegram_id)
+        plan, _ai_limit, _unused, _extra = await get_ai_entitlement(telegram_id)
+        seo_limits = {"free": 5, "starter": 10, "creator": 20, "creator_trial": 20, "ultimate": None}
+        seo_limit = seo_limits.get(plan, 5)
+        seo_used = await database.get_daily_source_count(telegram_id, "seo_generation")
+        if seo_limit is not None and seo_used >= seo_limit:
+            raise HTTPException(status_code=429, detail=f"Bugungi SEO limitingiz tugadi ({seo_limit} ta). Tarifingizni yangilang yoki ertaga qayta urinib ko‘ring.")
         try:
             result = await asyncio.to_thread(
                 generate_seo_content,
@@ -257,14 +263,10 @@ def create_app(
                 settings.gemini_api_key,
                 settings.gemini_model,
             )
-            await record_ai_use(telegram_id, use_bonus)
-            try:
-                await database.save_ai_analysis(
-                    telegram_id, "seo_generation", payload.platform,
-                    payload.language, result,
-                )
-            except Exception:
-                logger.exception("Could not save Mini App SEO history")
+            await database.save_ai_analysis(
+                telegram_id, "seo_generation", payload.platform,
+                payload.language, result,
+            )
             return {"result": result}
         except HTTPException:
             raise
@@ -285,7 +287,6 @@ def create_app(
             raise HTTPException(status_code=422, detail="Platforma noto'g'ri tanlangan.")
         if payload.language not in {"uz", "en", "ru"}:
             raise HTTPException(status_code=422, detail="Natija tili noto'g'ri tanlangan.")
-        use_bonus = await require_ai_quota(telegram_id)
         try:
             caption, hashtags = await asyncio.to_thread(
                 generate_caption_and_hashtags,
@@ -295,7 +296,6 @@ def create_app(
                 settings.gemini_api_key,
                 settings.gemini_model,
             )
-            await record_ai_use(telegram_id, use_bonus)
             result = f"{caption}\n\n{hashtags}"
             try:
                 await database.save_ai_analysis(
