@@ -40,6 +40,9 @@ export default function App() {
   const tg = window.Telegram?.WebApp;
   const initData = tg?.initData || "";
   const [section,setSection] = useState<Section>("home");
+  const [introStage,setIntroStage] = useState<"loading"|"language"|"app">("loading");
+  const [language,setLanguage] = useState<"uz"|"en"|"ru">(()=>{const saved=window.localStorage.getItem("cm-language");return saved==="en"||saved==="ru"?saved:"uz";});
+  const [advisorActive,setAdvisorActive] = useState(false);
   const [session,setSession] = useState<Session|null>(null);
   const [authState,setAuthState] = useState<"loading"|"ready"|"preview"|"error">("loading");
   const [authError,setAuthError] = useState("");
@@ -65,6 +68,8 @@ export default function App() {
   const firstName = session?.user.first_name || tg?.initDataUnsafe?.user?.first_name || "Creator";
   const plan = session?.plan || "Tekshirilmoqda";
 
+  useEffect(()=>{const splashTimer=window.setTimeout(()=>setIntroStage("language"),5000);return ()=>window.clearTimeout(splashTimer);},[]);
+  useEffect(()=>{window.localStorage.setItem("cm-language",language);},[language]);
   useEffect(()=>{
     if (!tg) { setAuthState("preview"); return; }
     tg.ready(); tg.expand();
@@ -82,12 +87,14 @@ export default function App() {
     setAdvisorStarting(true);
     setMessages([]);
     try {
-      const data=await api<{expires_at:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
+      const data=await api<{expires_at:number;duration_seconds?:number}>("/api/advisor/start",initData,{method:"POST",body:JSON.stringify({})});
       setAdvisorExpiresAt(data.expires_at*1000);
-      setAdvisorSecondsLeft(15*60);
+      setAdvisorSecondsLeft(Math.max(0,Math.ceil(data.duration_seconds||15*60)));
+      setAdvisorActive(true);
     } catch(e) {
       notify(e instanceof Error?e.message:"AI suhbatni boshlashda xatolik.");
-      setSection("home");
+      setAdvisorActive(false);
+      setSection("advisor");
     } finally { setAdvisorStarting(false); }
   }
   const switchTo=(next:Section)=>{
@@ -95,8 +102,10 @@ export default function App() {
     setNotice("");
     if(next==="advisor") {
       if(!session?.advisor_allowed) { notify("AI bilan suhbat faqat faol Creator yoki Ultimate obunachilari uchun."); return; }
+      setAdvisorActive(false);
+      setAdvisorExpiresAt(null);
+      setAdvisorSecondsLeft(0);
       setSection(next);
-      void startAdvisorSession();
       return;
     }
     setSection(next);
@@ -108,7 +117,7 @@ export default function App() {
     const timer=window.setInterval(update,1000);
     return ()=>window.clearInterval(timer);
   },[advisorExpiresAt]);
-  const advisorExpired=advisorExpiresAt!==null && advisorSecondsLeft<=0;
+  const advisorExpired=advisorActive && advisorExpiresAt!==null && advisorSecondsLeft<=0;
   const advisorTimeLabel=`${String(Math.floor(advisorSecondsLeft/60)).padStart(2,"0")}:${String(advisorSecondsLeft%60).padStart(2,"0")}`;
 
   async function runAnalysis() {
@@ -138,6 +147,12 @@ export default function App() {
     } catch(e) { notify(e instanceof Error?e.message:"Hashtag va description yaratishda xatolik."); }
     finally { setBusy(false); }
   }
+  async function stopAdvisorSession() {
+    setAdvisorActive(false);setAdvisorExpiresAt(null);setAdvisorSecondsLeft(0);setAdvisorInput("");setMessages([]);
+    try { await api<{ok:boolean}>("/api/advisor/stop",initData,{method:"POST",body:JSON.stringify({})}); }
+    catch(e) { notify(e instanceof Error?e.message:"Suhbatni to‘xtatishda xatolik."); }
+  }
+
   async function sendAdvisor() {
     const text=advisorInput.trim();if(!text||busy)return;
     if(!advisorExpiresAt || Date.now()>=advisorExpiresAt) { setAdvisorSecondsLeft(0); notify("15 daqiqalik suhbat vaqti tugadi. Yangi suhbatni boshlang."); return; }
@@ -146,6 +161,9 @@ export default function App() {
     catch(e){const errorText=e instanceof Error?e.message:"Javob olishda xatolik."; if(errorText.includes("15 daqiqalik")||errorText.includes("vaqti tugadi")) setAdvisorSecondsLeft(0); setMessages(prev=>[...prev,{role:"assistant",text:errorText}]);}
     finally{setBusy(false);}
   }
+
+  if(introStage==="loading") return <div className="intro-screen"><div className="intro-brand"><Mark/><span>CONTENT<span>MAKER</span><small>CREATOR STUDIO</small></span></div><div className="intro-center"><div className="intro-loader"><span/><span/><span/></div><h1>CONTENTMAKER</h1><p>CREATIVE WORKSPACE</p><div className="intro-progress"><i/></div><small>Studio tayyorlanmoqda · 5 SEC</small></div><div className="intro-bottom">BUILT FOR CREATORS</div></div>;
+  if(introStage==="language") return <div className="intro-screen language-screen"><div className="intro-brand"><Mark/><span>CONTENT<span>MAKER</span><small>CREATOR STUDIO</small></span></div><div className="language-panel"><span className="eyebrow">WELCOME / LANGUAGE</span><h1>Choose your <em>language</em></h1><p>Ilova tilini tanlang. You can change it later.</p><div className="language-choices"><button className={language==="uz"?"chosen":""} onClick={()=>setLanguage("uz")}>O‘zbekcha <small>UZ</small></button><button className={language==="en"?"chosen":""} onClick={()=>setLanguage("en")}>English <small>EN</small></button><button className={language==="ru"?"chosen":""} onClick={()=>setLanguage("ru")}>Русский <small>RU</small></button></div><button className="primary-button language-continue" onClick={()=>setIntroStage("app")}>{language==="ru"?"Продолжить":language==="en"?"Continue":"Davom etish"}<ArrowUpRight size={17}/></button></div><div className="intro-bottom">CONTENTMAKER STUDIO · 2026</div></div>;
 
   return <div className="app-shell">
     <header className="topbar">
@@ -219,9 +237,10 @@ export default function App() {
           {contentResult&&<div className="result-card"><div className="result-head"><span className="eyebrow muted">GENERATED CONTENT</span><span className="result-status"><Check size={14}/> Tayyor</span></div><div className="generated-part"><span className="eyebrow muted">DESCRIPTION</span><p>{contentResult.caption}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.caption)}>Description nusxalash <ArrowDownToLine size={15}/></button></div><div className="generated-part"><span className="eyebrow muted">HASHTAGS</span><p className="hashtag-output">{contentResult.hashtags}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.hashtags)}>Hashtaglarni nusxalash <ArrowDownToLine size={15}/></button></div><button className="secondary-button copy-all" onClick={()=>navigator.clipboard.writeText(contentResult.caption+"\n\n"+contentResult.hashtags)}>Hammasini nusxalash <ArrowDownToLine size={15}/></button></div>}
         </div>}
 
-        {section==="advisor"&&<div className="work-view advisor-view">
+        {section==="advisor"&&!advisorActive&&<div className="work-view advisor-view"><div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>AI bilan suhbatni boshlash uchun tugmani bosing. Vaqt shundan keyin hisoblanadi.</p></div><div className="session-start-card"><div className="assistant-avatar"><WandSparkles/></div><h2>AI suhbatga tayyormisiz?</h2><p>15 daqiqalik sessiya “Boshlash” tugmasi bosilganda boshlanadi.</p><button className="primary-button" disabled={advisorStarting} onClick={()=>void startAdvisorSession()}>{advisorStarting?"Ulanmoqda...":"Boshlash"}<ArrowUpRight size={17}/></button></div></div>}
+        {section==="advisor"&&advisorActive&&<div className="work-view advisor-view">
           <div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Kontentingizni o‘stirish strategiyasi haqida suhbatlashing.</p></div>
-          <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> {advisorTimeLabel}</span></div>
+          <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> {advisorTimeLabel}</span><button className="chat-stop-button" onClick={()=>void stopAdvisorSession()}>To‘xtatish <X size={13}/></button></div>
             <div className="chat-messages">{messages.length===0&&<div className="welcome-message"><span className="welcome-icon"><Sparkles/></span><h3>Salom, {firstName}.</h3><p>Men video kontentingizni tavsiyalarga chiqarish imkoniyatini oshirish va hashtag strategiyasini yaxshilash bo‘yicha yordam beraman. Nimadan boshlaymiz?</p><div className="suggestions">{["Videom uchun hookni qanday kuchaytiraman?","Qaysi hashtaglar mos keladi?","Auditoriyamni qanday aniqlayman?"].map(q=><button key={q} onClick={()=>setAdvisorInput(q)}>{q}<ArrowUpRight size={14}/></button>)}</div></div>}{messages.map((m,i)=><div key={i} className={`message-row ${m.role}`}><div className="message-bubble">{m.text}</div></div>)}{busy&&<div className="typing"><i></i><i></i><i></i></div>}<div ref={chatEnd}/></div>
             <form className="chat-input" onSubmit={e=>{e.preventDefault();sendAdvisor();}}><input value={advisorInput} onChange={e=>setAdvisorInput(e.target.value)} placeholder={advisorExpired?"Suhbat vaqti tugadi":"Savolingizni yozing..."} maxLength={2000} disabled={advisorExpired||advisorStarting}/><button disabled={!advisorInput.trim()||busy||advisorExpired||advisorStarting} aria-label="Yuborish"><Send size={17}/></button></form>
             <div className="chat-foot">{advisorStarting?"Suhbat boshlanmoqda...":advisorExpired?"15 daqiqalik sessiya tugadi. Yangi suhbatni boshlash uchun AI bilan suhbat bo‘limiga qayta kiring.":"Sessiya 15 daqiqadan so‘ng avtomatik tugaydi. Vaqt javoblar orasida yangilanmaydi."}</div>
@@ -233,6 +252,7 @@ export default function App() {
     <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button><button className={section==="content"?"active":""} onClick={()=>switchTo("content")}><Sparkles/><span>Hashtag</span></button>{session?.advisor_allowed&&<button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button>}</nav>
     {authState==="error"&&<div className="auth-banner"><ShieldCheck size={17}/><span>{authError}</span></div>}
     {authState==="preview"&&<div className="preview-banner">PREVIEW MODE — Telegram bot ichida ishga tushiring</div>}
+    {busy&&<div className="task-loading" role="status" aria-live="polite"><div className="task-spinner"/><strong>{section==="analysis"?"AI videoni tahlil qilmoqda...":section==="seo"?"SEO tayyorlanmoqda...":section==="content"?"Hashtag va description yaratilmoqda...":"AI javob tayyorlamoqda..."}</strong><span>Iltimos, biroz kuting</span></div>}
     {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={14}/></button></div>}
     <footer className="footer"><span>CONTENTMAKER STUDIO</span><span>BUILT FOR CREATORS <i>·</i> 2026</span></footer>
   </div>;
