@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, ArrowDownToLine, ArrowUpRight, Check, ChevronRight, CircleHelp,
-  Clapperboard, Clock3, FileVideo2, Film, Hash, LayoutDashboard, LockKeyhole,
-  MessageCircle, MessageSquareText, PanelTop, Send, Settings2, ShieldCheck,
-  Sparkles, UploadCloud, WandSparkles, X
+  Clapperboard, Clock3, FileVideo2, Film, Hash, Instagram, LayoutDashboard, LockKeyhole,
+  MessageCircle, MessageSquareText, Music2, PanelTop, Send, Settings2, ShieldCheck,
+  Sparkles, UploadCloud, WandSparkles, X, Youtube
 } from "lucide-react";
 
 type Section = "home" | "analysis" | "seo" | "content" | "advisor";
@@ -29,6 +29,12 @@ function Snow() {
   return <div className="snow-layer" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{left:`${(i*37+7)%100}%`,animationDelay:`${(i%7)*-1.8}s`,animationDuration:`${12+(i%6)*3}s`,opacity:.18+(i%4)*.1}} />)}</div>;
 }
 function IconTile({children, tone="green"}:{children:React.ReactNode;tone?:string}) { return <span className={`icon-tile ${tone}`}>{children}</span>; }
+function PlatformIcon({platform}:{platform:string}) {
+  if(platform==="instagram") return <Instagram aria-hidden="true"/>;
+  if(platform==="youtube") return <Youtube aria-hidden="true"/>;
+  if(platform==="tiktok") return <Music2 aria-hidden="true"/>;
+  return <span className="pinterest-mark" aria-hidden="true">P</span>;
+}
 
 export default function App() {
   const tg = window.Telegram?.WebApp;
@@ -193,7 +199,7 @@ export default function App() {
           <div className="page-heading"><span className="eyebrow muted">02 / SEARCH OPTIMIZATION</span><h1>SEO <em>Studio</em></h1><p>Platformani tanlang va video mavzusini kiriting. Sizga tayyor SEO matnini yaratamiz.</p></div>
           <div className="workspace-card">
             <div className="card-title"><div><span className="eyebrow muted">01 — PLATFORM</span><h3>Qayerga joylaysiz?</h3></div><span className="step-number">01</span></div>
-            <div className="platform-grid">{[["instagram","Instagram"],["youtube","YouTube"],["tiktok","TikTok"],["pinterest","Pinterest"]].map(([id,label])=><button key={id} className={platform===id?"platform-option chosen":"platform-option"} onClick={()=>setPlatform(id)}><span className="platform-symbol">{id==="instagram"?"IG":id==="youtube"?"YT":id==="tiktok"?"TT":"PI"}</span>{label}{platform===id&&<Check size={15}/>}</button>)}</div>
+            <div className="platform-grid">{[["instagram","Instagram"],["youtube","YouTube"],["tiktok","TikTok"],["pinterest","Pinterest"]].map(([id,label])=><button key={id} className={platform===id?"platform-option chosen":"platform-option"} onClick={()=>setPlatform(id)}><span className="platform-brand-icon"><PlatformIcon platform={id}/></span>{label}{platform===id&&<Check size={15}/>}</button>)}</div>
             <div className="field-block"><label htmlFor="seo-topic">02 — VIDEO MAVZUSI</label><textarea id="seo-topic" value={seoTopic} onChange={e=>setSeoTopic(e.target.value)} placeholder="Masalan: Minecraft uchun eng yaxshi PvP texture pack..." rows={4}/><div className="field-meta"><span>Qisqacha va aniq yozing</span><span>{seoTopic.length}/2000</span></div></div>
             <div className="field-block language-field"><label htmlFor="seo-language">03 — NATIJA TILI</label><select id="seo-language" value={seoLanguage} onChange={e=>setSeoLanguage(e.target.value)}><option value="uz">O‘zbekcha</option><option value="en">English</option><option value="ru">Русский</option></select></div>
             <div className="form-footer"><span><Sparkles size={14}/> Platformaga mos optimallashtirilgan natija</span><button className="primary-button" disabled={!seoTopic.trim()||busy} onClick={runSeo}>{busy?"Yaratilmoqda...":"SEO yaratish"} <ArrowUpRight size={17}/></button></div>
@@ -205,7 +211,7 @@ export default function App() {
           <div className="page-heading"><span className="eyebrow muted">03 / SOCIAL CONTENT</span><h1>Hashtag + <em>Description</em></h1><p>Kontent mavzusini kiriting. Platformangizga mos description va 5 ta hashtag tayyorlaymiz.</p></div>
           <div className="workspace-card">
             <div className="card-title"><div><span className="eyebrow muted">01 — PLATFORM</span><h3>Platformani tanlang</h3></div><span className="step-number">01</span></div>
-            <div className="platform-grid content-platform-grid">{[["instagram","Instagram"],["youtube","YouTube"],["tiktok","TikTok"]].map(([id,label])=><button key={id} className={contentPlatform===id?"platform-option chosen":"platform-option"} onClick={()=>setContentPlatform(id)}><span className="platform-symbol">{id==="instagram"?"IG":id==="youtube"?"YT":"TT"}</span>{label}{contentPlatform===id&&<Check size={15}/>}</button>)}</div>
+            <div className="platform-grid content-platform-grid">{[["instagram","Instagram"],["youtube","YouTube"],["tiktok","TikTok"]].map(([id,label])=><button key={id} className={contentPlatform===id?"platform-option chosen":"platform-option"} onClick={()=>setContentPlatform(id)}><span className="platform-brand-icon"><PlatformIcon platform={id}/></span>{label}{contentPlatform===id&&<Check size={15}/>}</button>)}</div>
             <div className="field-block"><label htmlFor="content-topic">02 — KONTENT MAVZUSI</label><textarea id="content-topic" value={contentTopic} onChange={e=>setContentTopic(e.target.value)} placeholder="Masalan: Minecraft 1.21 uchun eng yaxshi PvP texture pack..." rows={4} maxLength={2000}/><div className="field-meta"><span>Video yoki postingiz haqida yozing</span><span>{contentTopic.length}/2000</span></div></div>
             <div className="field-block language-field"><label htmlFor="content-language">03 — NATIJA TILI</label><select id="content-language" value={contentLanguage} onChange={e=>setContentLanguage(e.target.value)}><option value="uz">O‘zbekcha</option><option value="en">English</option><option value="ru">Русский</option></select></div>
             <div className="form-footer"><span><Sparkles size={14}/> Description + aynan 5 ta hashtag</span><button className="primary-button" disabled={!contentTopic.trim()||busy} onClick={runHashtagDescription}>{busy?"Yaratilmoqda...":"Yaratish"} <ArrowUpRight size={17}/></button></div>
