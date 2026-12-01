@@ -487,3 +487,25 @@ html,body,.app-shell{background:var(--neu-base);color:var(--neu-text)}
   .result-card pre{font-size:12px;line-height:1.75;}
   .mobile-nav{overflow-x:auto;}
 }
+
+
+/* Keep all bottom navigation items on one row, including the optional fifth tab. */
+@media(max-width:900px){
+  .mobile-nav{display:flex;align-items:stretch;justify-content:space-between;gap:4px;min-width:0;}
+  .mobile-nav button{flex:1 1 0;width:0;min-width:0;white-space:normal;overflow-wrap:anywhere;padding:6px 2px;font-size:10px;}
+  .mobile-nav button svg{width:19px;height:19px;flex:0 0 auto;}
+}
+@media(max-width:380px){
+  .mobile-nav{gap:2px;padding:6px;}
+  .mobile-nav button{font-size:8px;gap:4px;letter-spacing:-.2px;}
+  .mobile-nav button svg{width:18px;height:18px;}
+}
+
+/* Recognizable platform marks for SEO and Hashtag + Description selectors. */
+.platform-brand-icon{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;color:#c8dfce;}
+.platform-brand-icon svg{width:20px;height:20px;stroke-width:1.8;}
+.platform-brand-icon:has(.pinterest-mark){color:#e8b9bd;}
+.pinterest-mark{font:800 20px/1 Georgia,serif;display:inline-block;}
+.platform-option{justify-content:flex-start;gap:9px;}
+.platform-option>svg{margin-left:auto;flex:0 0 auto;}
+.platform-option.chosen .platform-brand-icon{color:#e1f0e3;}
