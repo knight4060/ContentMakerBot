@@ -114,7 +114,7 @@ export default function App() {
           <div className="hero">
             <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-line"></span> WINTER CREATOR EDITION</div><h1>{greeting},<br/><em>{firstName}.</em></h1><p>G‘oyangizni kuchli kontentga aylantiring. Tahlil qiling, optimallashtiring va keyingi qadamingizni aniqlang.</p><button className="primary-button" onClick={()=>switchTo("analysis")}>Ishni boshlash <ArrowUpRight size={17}/></button></div>
             <div className="hero-art">
-              <div className="holiday-emblem"><img src="/contentmaker-emblem.svg" alt="ContentMaker winter emblem" /></div>
+              <div className="holiday-emblem"><img src="https://d2ol7oe51mr4n9.cloudfront.net/user_3JvBCji0amMZZbq7IH0yWfMR8gE/7113c08d-6b4a-4004-9c9d-0461ac33ad7f.png" alt="ContentMaker winter emblem" /></div>
             </div>
             <div className="hero-index">CM — 2026 <span>·</span> STUDIO</div>
           </div>
