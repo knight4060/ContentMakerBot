@@ -114,7 +114,7 @@ export default function App() {
         {section==="home"&&<div className="home-view">
           <div className="hero">
             <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-line"></span> WINTER CREATOR EDITION</div><h1>{greeting},<br/><em>{firstName}.</em></h1><p>G‘oyangizni kuchli kontentga aylantiring. Tahlil qiling, optimallashtiring va keyingi qadamingizni aniqlang.</p><button className="primary-button" onClick={()=>switchTo("analysis")}>Ishni boshlash <ArrowUpRight size={17}/></button></div>
-            <div className="hero-art"><div className="halo halo-one"></div><div className="halo halo-two"></div><div className="tree-shape"><span></span><span></span><span></span><i></i></div><div className="art-star">✳</div><div className="art-caption"><span>01 / CREATE</span><b>Make it<br/>matter.</b></div><div className="art-glass"></div></div>
+            <div className="hero-art"><div className="halo halo-one"></div><div className="halo halo-two"></div><div className="tree-shape"><span></span><span></span><span></span><i></i></div><div className="art-star"><Sparkles size={19}/></div><div className="art-caption"><span>01 / CREATE</span><b>Make it<br/>matter.</b></div><div className="art-glass"></div></div>
             <div className="hero-index">CM — 2026 <span>·</span> STUDIO</div>
           </div>
           <div className="section-heading"><div><span className="eyebrow muted">YOUR WORKSPACE</span><h2>Ijodiy vositalar</h2></div><span className="section-note">Barcha kerakli vositalar bir joyda</span></div>
