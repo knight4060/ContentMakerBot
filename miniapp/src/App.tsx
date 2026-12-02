@@ -58,7 +58,7 @@ export default function App() {
   const [contentLanguage,setContentLanguage] = useState("uz");
   const [contentResult,setContentResult] = useState<{caption:string;hashtags:string}|null>(null);
   const [generatorVideo,setGeneratorVideo] = useState<File|null>(null);
-  const [generatorPlatforms,setGeneratorPlatforms] = useState<string[]>(["youtube","instagram","tiktok","facebook","pinterest"]);
+  const [generatorPlatform,setGeneratorPlatform] = useState("instagram");
   const [generatorResults,setGeneratorResults] = useState<Record<string,GeneratedPlatformContent>|null>(null);
   const [advisorInput,setAdvisorInput] = useState("");
   const [messages,setMessages] = useState<MessageItem[]>([]);
@@ -160,11 +160,11 @@ export default function App() {
 
   async function runVideoContentGenerator() {
     if(!generatorVideo) { notify("Avval video faylini tanlang."); return; }
-    if(generatorPlatforms.length===0) { notify("Kamida bitta platformani tanlang."); return; }
+    
     if(!initData) { notify("AI Content Generator uchun Telegram ichidan kirish kerak."); return; }
     const form=new FormData();
     form.append("video",generatorVideo);
-    form.append("platforms",JSON.stringify(generatorPlatforms));
+    form.append("platforms",JSON.stringify([generatorPlatform]));
     form.append("language",language);
     setBusy(true);setGeneratorResults(null);
     try {
@@ -280,9 +280,9 @@ export default function App() {
             </button>
             <div className="card-title generator-platform-title"><div><span className="eyebrow muted">02 — PLATFORMS</span><h3>Qaysi platformalar uchun?</h3></div><span className="step-number">02</span></div>
             <div className="platform-grid generator-platform-grid">
-              {[[ "youtube","YouTube" ],[ "instagram","Instagram" ],[ "tiktok","TikTok" ],[ "facebook","Facebook" ],[ "pinterest","Pinterest" ]].map(([id,label])=><button key={id} className={generatorPlatforms.includes(id)?"platform-option chosen":"platform-option"} onClick={()=>setGeneratorPlatforms(current=>current.includes(id)?current.filter(item=>item!==id):[...current,id])}><span className="platform-brand-icon"><PlatformIcon platform={id}/></span>{label}{generatorPlatforms.includes(id)&&<Check size={15}/>}</button>)}
+              {[[ "youtube","YouTube" ],[ "instagram","Instagram" ],[ "tiktok","TikTok" ],[ "facebook","Facebook" ],[ "pinterest","Pinterest" ]].map(([id,label])=><button key={id} className={generatorPlatform===id?"platform-option chosen":"platform-option"} onClick={()=>setGeneratorPlatform(id)}><span className="platform-brand-icon"><PlatformIcon platform={id}/></span>{label}{generatorPlatform===id&&<Check size={15}/>}</button>)}
             </div>
-            <div className="form-footer generator-footer"><span><ShieldCheck size={14}/> Barcha tanlangan platformalar uchun bitta AI limit sarflanadi.</span><button className="primary-button" disabled={!generatorVideo||!generatorPlatforms.length||busy} onClick={()=>void runVideoContentGenerator()}>{busy?"Video tahlil qilinmoqda...":"Kontent yaratish"} <ArrowUpRight size={17}/></button></div>
+            <div className="form-footer generator-footer"><span><ShieldCheck size={14}/> Bitta platforma uchun bitta AI limit sarflanadi.</span><button className="primary-button" disabled={!generatorVideo||busy} onClick={()=>void runVideoContentGenerator()}>{busy?"Video tahlil qilinmoqda...":"Kontent yaratish"} <ArrowUpRight size={17}/></button></div>
           </div>
           {generatorResults&&<div className="result-card generator-results"><div className="result-head"><span className="eyebrow muted">AI GENERATED CONTENT</span><span className="result-status"><Check size={14}/> Tayyor</span></div>
             {Object.entries(generatorResults).map(([id,result])=><div className="generated-platform-card" key={id}>
