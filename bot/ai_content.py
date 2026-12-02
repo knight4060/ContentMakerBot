@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from google import genai
+import json
 
 
 PLATFORM_NAMES = {
@@ -59,5 +60,98 @@ Use {language_names[language]} only. Do not mention AI or ContentMaker in the ou
         if len(tags) != 5:
             raise RuntimeError("The content generator did not return exactly five hashtags.")
         return caption[:160], " ".join(tags[:5])
+    finally:
+        client.close()
+
+
+VIDEO_CONTENT_PLATFORMS = {
+    "youtube": "YouTube",
+    "instagram": "Instagram",
+    "tiktok": "TikTok",
+    "facebook": "Facebook",
+    "pinterest": "Pinterest",
+}
+
+
+def generate_video_platform_content(
+    video_analysis: str,
+    platforms: list[str],
+    language: str,
+    api_key: str,
+    model: str,
+) -> dict[str, dict[str, object]]:
+    """Create platform-specific social copy from an existing video analysis."""
+    if language not in {"uz", "en", "ru"}:
+        raise ValueError("Unsupported output language")
+    selected = list(dict.fromkeys(platforms))
+    if not selected or any(platform not in VIDEO_CONTENT_PLATFORMS for platform in selected):
+        raise ValueError("Unsupported platform selection")
+    analysis = video_analysis.strip()
+    if not analysis or len(analysis) > 12000:
+        raise ValueError("Video analysis must contain 1–12000 characters")
+
+    language_names = {"uz": "Uzbek", "en": "English", "ru": "Russian"}
+    platform_list = ", ".join(VIDEO_CONTENT_PLATFORMS[item] for item in selected)
+    prompt = f"""You are ContentMaker, an expert social media copywriter.
+Use only the video analysis below as factual source material. Never invent scenes, products, claims, links, or offers.
+Output language: {language_names[language]} only.
+Platforms to generate for: {platform_list}
+
+VIDEO ANALYSIS:
+{analysis}
+
+For each requested platform, create:
+- title: a platform-appropriate title or hook (for Instagram/TikTok use a short hook; for YouTube and Pinterest make it searchable; for Facebook make it clear and engaging).
+- description: a natural platform-appropriate description with a useful call to action when suitable.
+- hashtags: exactly 5 relevant hashtags, each starting with #, no spam or generic unrelated tags.
+- keywords: 3–5 concise search keywords/phrases.
+
+Return only valid JSON in this exact shape, with keys only for the requested platforms:
+{{
+  "youtube": {{"title": "...", "description": "...", "hashtags": ["#one", "#two", "#three", "#four", "#five"], "keywords": ["..."]}}
+}}
+Do not include markdown fences or explanatory text. Never guarantee views or virality."""
+    client = genai.Client(api_key=api_key)
+    try:
+        response = client.models.generate_content(model=model, contents=prompt)
+        raw = (response.text or "").strip()
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[-1]
+            if raw.endswith("```"):
+                raw = raw[:-3].strip()
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise RuntimeError("The video content generator returned an invalid JSON object.")
+
+        results: dict[str, dict[str, object]] = {}
+        for platform in selected:
+            item = payload.get(platform)
+            if not isinstance(item, dict):
+                raise RuntimeError(f"Missing generated content for {platform}.")
+            title = str(item.get("title", "")).strip()
+            description = str(item.get("description", "")).strip()
+            raw_tags = item.get("hashtags", [])
+            raw_keywords = item.get("keywords", [])
+            if isinstance(raw_tags, str):
+                raw_tags = raw_tags.split()
+            if isinstance(raw_keywords, str):
+                raw_keywords = [word.strip() for word in raw_keywords.split(",")]
+            hashtags = [
+                tag if tag.startswith("#") else f"#{tag.lstrip('#')}"
+                for tag in raw_tags if isinstance(tag, str) and tag.strip()
+            ][:5]
+            keywords = [
+                word.strip() for word in raw_keywords
+                if isinstance(word, str) and word.strip()
+            ][:5]
+            if not title or not description or len(hashtags) != 5 or len(keywords) < 3:
+                raise RuntimeError(f"The generated content for {platform} is incomplete.")
+            results[platform] = {
+                "title": title[:180],
+                "description": description[:2500],
+                "hashtags": hashtags,
+                "keywords": keywords,
+            }
+        return results
     finally:
         client.close()
