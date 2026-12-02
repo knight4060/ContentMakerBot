@@ -543,3 +543,22 @@ html,body,.app-shell{background:#050505;color:#f5f5f5}.app-shell{background:#050
 /* Keep centered transforms intact while the intro elements fade in. */
 @keyframes intro-center-in{from{opacity:0;transform:translate(-50%,calc(-50% + 14px))}to{opacity:1;transform:translate(-50%,-50%)}}
 @keyframes language-panel-in{from{opacity:0;transform:translate(-50%,calc(-50% + 14px))}to{opacity:1;transform:translate(-50%,-50%)}}
+
+
+/* AI Content Generator: multi-platform results and mobile navigation. */
+.generator-platform-title{margin-top:28px}
+.generator-platform-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.generated-platform-card{padding:18px 0;border-top:1px solid var(--line);min-width:0}
+.generated-platform-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0 12px}
+.generated-platform-heading strong{font:700 16px Manrope,sans-serif;color:#f0f2f6}
+.generator-results .generated-platform-card:first-of-type{border-top:0}
+.generator-footer{margin-top:24px}
+@media(max-width:900px){
+  .mobile-nav{overflow-x:auto;justify-content:flex-start}
+  .mobile-nav button{flex:0 0 76px;width:auto}
+}
+@media(max-width:560px){
+  .generator-platform-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .generated-platform-card{padding:14px 0}
+  .generated-platform-heading strong{font-size:14px}
+}
