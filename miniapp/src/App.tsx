@@ -6,9 +6,9 @@ import {
   Sparkles, UploadCloud, WandSparkles, X, Youtube
 } from "lucide-react";
 
-type Section = "home" | "analysis" | "seo" | "content" | "advisor";
+type Section = "home" | "analysis" | "seo" | "content" | "generator" | "advisor";
 type Session = { user: { id: number; first_name: string; username?: string; photo_url?: string }; plan: string; expires_at?: string; advisor_allowed: boolean; advisor_remaining_seconds?: number };
-type MessageItem = { role: "user" | "assistant"; text: string };
+type MessageItem = { role: "user" | "assistant"; text: string };\ntype GeneratedPlatformContent = { title: string; description: string; hashtags: string[]; keywords: string[] };
 const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 async function api<T>(path: string, initData: string, options: RequestInit = {}): Promise<T> {
@@ -55,7 +55,7 @@ export default function App() {
   const [contentTopic,setContentTopic] = useState("");
   const [contentPlatform,setContentPlatform] = useState("instagram");
   const [contentLanguage,setContentLanguage] = useState("uz");
-  const [contentResult,setContentResult] = useState<{caption:string;hashtags:string}|null>(null);
+  const [contentResult,setContentResult] = useState<{caption:string;hashtags:string}|null>(null);\n  const [generatorVideo,setGeneratorVideo] = useState<File|null>(null);\n  const [generatorPlatforms,setGeneratorPlatforms] = useState<string[]>(["youtube","instagram","tiktok","facebook","pinterest"]);\n  const [generatorResults,setGeneratorResults] = useState<Record<string,GeneratedPlatformContent>|null>(null);
   const [advisorInput,setAdvisorInput] = useState("");
   const [messages,setMessages] = useState<MessageItem[]>([]);
   const [advisorExpiresAt,setAdvisorExpiresAt] = useState<number|null>(null);
@@ -64,7 +64,7 @@ export default function App() {
   const [advisorStarting,setAdvisorStarting] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);\n  const generatorFileRef = useRef<HTMLInputElement>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const firstName = session?.user.first_name || tg?.initDataUnsafe?.user?.first_name || "Creator";
   const plan = session?.plan || "Tekshirilmoqda";
@@ -152,7 +152,23 @@ export default function App() {
     } catch(e) { notify(e instanceof Error?e.message:"Hashtag va description yaratishda xatolik."); }
     finally { setBusy(false); }
   }
-  async function stopAdvisorSession() {
+
+  async function runVideoContentGenerator() {
+    if(!generatorVideo) { notify("Avval video faylini tanlang."); return; }
+    if(generatorPlatforms.length===0) { notify("Kamida bitta platformani tanlang."); return; }
+    if(!initData) { notify("AI Content Generator uchun Telegram ichidan kirish kerak."); return; }
+    const form=new FormData();
+    form.append("video",generatorVideo);
+    form.append("platforms",JSON.stringify(generatorPlatforms));
+    form.append("language",language);
+    setBusy(true);setGeneratorResults(null);
+    try {
+      const data=await api<{results:Record<string,GeneratedPlatformContent>}>("/api/content/generate-from-video",initData,{method:"POST",body:form});
+      setGeneratorResults(data.results);
+    } catch(e) { notify(e instanceof Error?e.message:"AI Content Generator’da xatolik."); }
+    finally { setBusy(false); }
+  }
+\n  async function stopAdvisorSession() {
     try {
       const data=await api<{ok:boolean;remaining_seconds:number}>("/api/advisor/stop",initData,{method:"POST",body:JSON.stringify({})});
       setAdvisorDailyRemaining(Math.max(0,data.remaining_seconds));
@@ -185,7 +201,7 @@ export default function App() {
         <div className="side-label tools-label">AI TOOLS</div>
         <button className={section==="analysis"?"nav-item active":"nav-item"} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Video tahlili</span></button>
         <button className={section==="seo"?"nav-item active":"nav-item"} onClick={()=>switchTo("seo")}><Hash/><span>SEO Studio</span></button>
-        <button className={section==="content"?"nav-item active":"nav-item"} onClick={()=>switchTo("content")}><Sparkles/><span>Hashtag + Description</span></button>
+        <button className={section==="content"?"nav-item active":"nav-item"} onClick={()=>switchTo("content")}><Sparkles/><span>Hashtag + Description</span></button>\n        <button className={section==="generator"?"nav-item active":"nav-item"} onClick={()=>switchTo("generator")}><WandSparkles/><span>AI Content Generator</span><span className="new-tag">NEW</span></button>
         {session?.advisor_allowed&&<button className={section==="advisor"?"nav-item active":"nav-item"} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI bilan suhbat</span><span className="new-tag">NEW</span></button>}
         <div className="sidebar-bottom"><div className="winter-card"><div className="winter-orbit"><svg viewBox="0 0 80 80"><path d="M40 8 17 29h14L12 47h19L20 69l20-11 20 11-11-22h19L49 29h14L40 8Z" /></svg></div><span className="winter-kicker">CREATOR WORKSPACE</span><strong>Yangi g‘oyalar.<br/>Kuchli natijalar.</strong><span className="winter-line"></span><small>Barcha ijodiy vositalar bir joyda.</small></div><button className="help-link" onClick={()=>notify("Yordam bo‘limi keyingi bosqichda ulanadi.")}><CircleHelp/> Yordam markazi</button></div>
       </aside>
@@ -204,7 +220,7 @@ export default function App() {
           <div className="tool-grid">
             <button className="tool-card analysis-card" onClick={()=>switchTo("analysis")}><div className="tool-card-top"><IconTile><FileVideo2/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">01 / ANALYZE</span><strong>AI Video tahlili</strong><p>Videongizning hook, montaj va auditoriyaga mosligini baholang.</p><span className="card-link">Tahlilni boshlash <ChevronRight/></span></button>
             <button className="tool-card seo-card" onClick={()=>switchTo("seo")}><div className="tool-card-top"><IconTile tone="silver"><Hash/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">02 / OPTIMIZE</span><strong>SEO Studio</strong><p>Platformangiz uchun sarlavha, tavsif va qidiruv kalitlarini yarating.</p><span className="card-link">SEO yaratish <ChevronRight/></span></button>
-            <button className="tool-card content-card" onClick={()=>switchTo("content")}><div className="tool-card-top"><IconTile tone="gold"><Sparkles/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CREATE</span><strong>Hashtag + Description</strong><p>Videongiz uchun qisqa description va mos hashtaglar yarating.</p><span className="card-link">Kontent yaratish <ChevronRight/></span></button>
+            <button className="tool-card content-card" onClick={()=>switchTo("content")}><div className="tool-card-top"><IconTile tone="gold"><Sparkles/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CREATE</span><strong>Hashtag + Description</strong><p>Videongiz uchun qisqa description va mos hashtaglar yarating.</p><span className="card-link">Kontent yaratish <ChevronRight/></span></button>\n            <button className="tool-card generator-card" onClick={()=>switchTo("generator")}><div className="tool-card-top"><IconTile tone="gold"><WandSparkles/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">04 / MULTI-PLATFORM</span><strong>AI Content Generator</strong><p>Bitta videodan 5 platforma uchun sarlavha, tavsif va hashtaglar yarating.</p><span className="card-link">Generatorni ochish <ChevronRight/></span></button>
             {session?.advisor_allowed&&<button className="tool-card advisor-card" onClick={()=>switchTo("advisor")}><div className="tool-card-top"><IconTile tone="gold"><MessageSquareText/></IconTile><span className="card-arrow"><ArrowUpRight/></span></div><span className="card-kicker">03 / CONSULT</span><strong>ContentMaker AI</strong><p>Rekomendatsiya va hashtag strategiyasi bo‘yicha maslahat oling.</p><span className="card-link">Suhbatni ochish <ChevronRight/></span></button>}
           </div>
           <div className="bottom-note"><ShieldCheck size={15}/> Telegram hisobingiz va obunangiz bilan xavfsiz ishlaydi.</div>
@@ -244,7 +260,34 @@ export default function App() {
           {contentResult&&<div className="result-card"><div className="result-head"><span className="eyebrow muted">GENERATED CONTENT</span><span className="result-status"><Check size={14}/> Tayyor</span></div><div className="generated-part"><span className="eyebrow muted">DESCRIPTION</span><p>{contentResult.caption}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.caption)}>Description nusxalash <ArrowDownToLine size={15}/></button></div><div className="generated-part"><span className="eyebrow muted">HASHTAGS</span><p className="hashtag-output">{contentResult.hashtags}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(contentResult.hashtags)}>Hashtaglarni nusxalash <ArrowDownToLine size={15}/></button></div><button className="secondary-button copy-all" onClick={()=>navigator.clipboard.writeText(contentResult.caption+"\n\n"+contentResult.hashtags)}>Hammasini nusxalash <ArrowDownToLine size={15}/></button></div>}
         </div>}
 
-        {section==="advisor"&&!advisorActive&&<div className="work-view advisor-view"><div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Har kuni jami 15 daqiqa. To‘xtatib qayta boshlash qolgan vaqtni yangilamaydi.</p></div><div className="session-start-card"><div className="assistant-avatar"><WandSparkles/></div><h2>AI suhbatga tayyormisiz?</h2><p>Bugun qolgan vaqtingiz: <strong>{advisorDailyLabel}</strong></p><button className="primary-button" disabled={advisorStarting||advisorDailyRemaining<=0} onClick={()=>void startAdvisorSession()}>{advisorStarting?"Ulanmoqda...":advisorDailyRemaining<=0?"Kunlik limit tugadi":"Boshlash"}<ArrowUpRight size={17}/></button></div></div>}
+
+        {section==="generator"&&<div className="work-view generator-view">
+          <div className="page-heading"><span className="eyebrow muted">04 / MULTI-PLATFORM CONTENT</span><h1>AI Content <em>Generator</em></h1><p>Videongizni yuklang. AI uni tahlil qilib, tanlangan platformalar uchun alohida kontent tayyorlaydi.</p></div>
+          <div className="workspace-card">
+            <div className="card-title"><div><span className="eyebrow muted">01 — VIDEO UPLOAD</span><h3>Video faylini tanlang</h3></div><span className="step-number">01</span></div>
+            <button className={generatorVideo?"upload-zone selected":"upload-zone"} onClick={()=>generatorFileRef.current?.click()}>
+              <input ref={generatorFileRef} type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={e=>setGeneratorVideo(e.target.files?.[0]||null)}/>
+              <span className="upload-icon"><UploadCloud/></span><strong>{generatorVideo?generatorVideo.name:"Videoni shu yerga yuklang"}</strong>
+              <span>{generatorVideo?((generatorVideo.size/1024/1024).toFixed(1)+" MB · Tanlandi"):"MP4, MOV yoki WEBM · 20 MB gacha"}</span><span className="browse-button">Fayl tanlash</span>
+            </button>
+            <div className="card-title generator-platform-title"><div><span className="eyebrow muted">02 — PLATFORMS</span><h3>Qaysi platformalar uchun?</h3></div><span className="step-number">02</span></div>
+            <div className="platform-grid generator-platform-grid">
+              {[[ "youtube","YouTube" ],[ "instagram","Instagram" ],[ "tiktok","TikTok" ],[ "facebook","Facebook" ],[ "pinterest","Pinterest" ]].map(([id,label])=><button key={id} className={generatorPlatforms.includes(id)?"platform-option chosen":"platform-option"} onClick={()=>setGeneratorPlatforms(current=>current.includes(id)?current.filter(item=>item!==id):[...current,id])}><span className="platform-brand-icon"><PlatformIcon platform={id}/></span>{label}{generatorPlatforms.includes(id)&&<Check size={15}/>}</button>)}
+            </div>
+            <div className="form-footer generator-footer"><span><ShieldCheck size={14}/> Barcha tanlangan platformalar uchun bitta AI limit sarflanadi.</span><button className="primary-button" disabled={!generatorVideo||!generatorPlatforms.length||busy} onClick={()=>void runVideoContentGenerator()}>{busy?"Video tahlil qilinmoqda...":"Kontent yaratish"} <ArrowUpRight size={17}/></button></div>
+          </div>
+          {generatorResults&&<div className="result-card generator-results"><div className="result-head"><span className="eyebrow muted">AI GENERATED CONTENT</span><span className="result-status"><Check size={14}/> Tayyor</span></div>
+            {Object.entries(generatorResults).map(([id,result])=><div className="generated-platform-card" key={id}>
+              <div className="generated-platform-heading"><strong>{({youtube:"YouTube",instagram:"Instagram",tiktok:"TikTok",facebook:"Facebook",pinterest:"Pinterest"} as Record<string,string>)[id]||id}</strong><span className="new-tag">READY</span></div>
+              <div className="generated-part"><span className="eyebrow muted">TITLE / HOOK</span><p>{result.title}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(result.title)}>Sarlavhani nusxalash <ArrowDownToLine size={15}/></button></div>
+              <div className="generated-part"><span className="eyebrow muted">DESCRIPTION</span><p>{result.description}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(result.description)}>Description nusxalash <ArrowDownToLine size={15}/></button></div>
+              <div className="generated-part"><span className="eyebrow muted">HASHTAGS</span><p className="hashtag-output">{result.hashtags.join(" ")}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(result.hashtags.join(" "))}>Hashtaglarni nusxalash <ArrowDownToLine size={15}/></button></div>
+              <div className="generated-part"><span className="eyebrow muted">KEYWORDS</span><p>{result.keywords.join(", ")}</p><button className="secondary-button" onClick={()=>navigator.clipboard.writeText(result.keywords.join(", "))}>Kalit so‘zlarni nusxalash <ArrowDownToLine size={15}/></button></div>
+              <button className="secondary-button copy-all" onClick={()=>navigator.clipboard.writeText(result.title+"\n\n"+result.description+"\n\n"+result.hashtags.join(" ")+"\n\n"+result.keywords.join(", "))}>Hammasini nusxalash <ArrowDownToLine size={15}/></button>
+            </div>)}
+          </div>}
+        </div>}
+\n        {section==="advisor"&&!advisorActive&&<div className="work-view advisor-view"><div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Har kuni jami 15 daqiqa. To‘xtatib qayta boshlash qolgan vaqtni yangilamaydi.</p></div><div className="session-start-card"><div className="assistant-avatar"><WandSparkles/></div><h2>AI suhbatga tayyormisiz?</h2><p>Bugun qolgan vaqtingiz: <strong>{advisorDailyLabel}</strong></p><button className="primary-button" disabled={advisorStarting||advisorDailyRemaining<=0} onClick={()=>void startAdvisorSession()}>{advisorStarting?"Ulanmoqda...":advisorDailyRemaining<=0?"Kunlik limit tugadi":"Boshlash"}<ArrowUpRight size={17}/></button></div></div>}
         {section==="advisor"&&advisorActive&&<div className="work-view advisor-view">
           <div className="page-heading"><span className="eyebrow muted">03 / CREATOR CONSULTING</span><h1>ContentMaker <em>AI</em></h1><p>Kontentingizni o‘stirish strategiyasi haqida suhbatlashing.</p></div>
           <div className="chat-card"><div className="chat-header"><div className="assistant-avatar"><WandSparkles/></div><div><strong>ContentMaker AI</strong><span><i></i> Maslahat berishga tayyor</span></div><span className="chat-limit"><Clock3 size={14}/> {advisorTimeLabel}</span><button className="chat-stop-button" onClick={()=>void stopAdvisorSession()}>To‘xtatish <X size={13}/></button></div>
@@ -256,10 +299,10 @@ export default function App() {
       </section>
     </main>
 
-    <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button><button className={section==="content"?"active":""} onClick={()=>switchTo("content")}><Sparkles/><span>Hashtag</span></button>{session?.advisor_allowed&&<button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button>}</nav>
+    <nav className="mobile-nav"><button className={section==="home"?"active":""} onClick={()=>switchTo("home")}><LayoutDashboard/><span>Bosh sahifa</span></button><button className={section==="analysis"?"active":""} onClick={()=>switchTo("analysis")}><Clapperboard/><span>Tahlil</span></button><button className={section==="seo"?"active":""} onClick={()=>switchTo("seo")}><Hash/><span>SEO</span></button><button className={section==="content"?"active":""} onClick={()=>switchTo("content")}><Sparkles/><span>Hashtag</span></button><button className={section==="generator"?"active":""} onClick={()=>switchTo("generator")}><WandSparkles/><span>Generator</span></button>{session?.advisor_allowed&&<button className={section==="advisor"?"active":""} onClick={()=>switchTo("advisor")}><MessageCircle/><span>AI chat</span></button>}</nav>
     {authState==="error"&&<div className="auth-banner"><ShieldCheck size={17}/><span>{authError}</span></div>}
     {authState==="preview"&&<div className="preview-banner">PREVIEW MODE — Telegram bot ichida ishga tushiring</div>}
-    {busy&&<div className="task-loading" role="status" aria-live="polite"><div className="task-spinner"/><strong>{section==="analysis"?"AI videoni tahlil qilmoqda...":section==="seo"?"SEO tayyorlanmoqda...":section==="content"?"Hashtag va description yaratilmoqda...":"AI javob tayyorlamoqda..."}</strong><span>Iltimos, biroz kuting</span></div>}
+    {busy&&<div className="task-loading" role="status" aria-live="polite"><div className="task-spinner"/><strong>{section==="analysis"?"AI videoni tahlil qilmoqda...":section==="seo"?"SEO tayyorlanmoqda...":section==="content"?"Hashtag va description yaratilmoqda...":section==="generator"?"Video tahlil qilinib, 5 platforma uchun kontent yaratilmoqda...":"AI javob tayyorlamoqda..."}</strong><span>Iltimos, biroz kuting</span></div>}
     {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={14}/></button></div>}
     <footer className="footer"><span>CONTENTMAKER STUDIO</span><span>BUILT FOR CREATORS <i>·</i> 2026</span></footer>
   </div>;

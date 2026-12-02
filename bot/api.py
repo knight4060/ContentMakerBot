@@ -84,7 +84,7 @@ def create_app(
     record_ai_use,
 ) -> FastAPI:
     from bot.ai_seo import generate_seo_content
-    from bot.ai_content import generate_caption_and_hashtags
+    from bot.ai_content import generate_caption_and_hashtags, generate_video_platform_content
     from bot.ai_video import analyze_video
     from google import genai
 
@@ -316,6 +316,105 @@ def create_app(
         except Exception as exc:
             logger.exception("Mini App hashtag/description generation failed")
             raise HTTPException(status_code=502, detail="Hashtag va description yaratishda xatolik yuz berdi.") from exc
+
+
+    @app.post("/api/content/generate-from-video")
+    async def content_generate_from_video(
+        video: UploadFile = File(...),
+        platforms: str = Form(...),
+        language: str = Form(default="uz"),
+        authorization: str | None = Header(default=None),
+    ):
+        user = await authenticated_user(authorization)
+        telegram_id = int(user["id"])
+        if not settings.gemini_api_key:
+            raise HTTPException(status_code=503, detail="Gemini API hozircha sozlanmagan.")
+        try:
+            selected_platforms = json.loads(platforms)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=422, detail="Platformalar ro‘yxati noto‘g‘ri.") from exc
+        supported_platforms = {"youtube", "instagram", "tiktok", "facebook", "pinterest"}
+        if (
+            not isinstance(selected_platforms, list)
+            or not selected_platforms
+            or len(selected_platforms) > len(supported_platforms)
+            or any(not isinstance(item, str) or item not in supported_platforms for item in selected_platforms)
+        ):
+            raise HTTPException(status_code=422, detail="Kamida bitta to‘g‘ri platformani tanlang.")
+        selected_platforms = list(dict.fromkeys(selected_platforms))
+        if language not in {"uz", "en", "ru"}:
+            raise HTTPException(status_code=422, detail="Natija tili noto‘g‘ri tanlangan.")
+
+        mime_type = video.content_type or "application/octet-stream"
+        suffix = Path(video.filename or "upload.mp4").suffix.lower()
+        allowed_types = {
+            ".mp4": "video/mp4",
+            ".mov": "video/quicktime",
+            ".webm": "video/webm",
+        }
+        if suffix not in allowed_types or mime_type not in {
+            allowed_types[suffix], "application/octet-stream"
+        }:
+            raise HTTPException(status_code=415, detail="Faqat MP4, MOV yoki WEBM video yuboring.")
+
+        use_bonus = await require_ai_quota(telegram_id)
+        temp_path = None
+        try:
+            total = 0
+            with tempfile.NamedTemporaryFile(
+                prefix="contentmaker_generator_", suffix=suffix, delete=False
+            ) as temp:
+                temp_path = temp.name
+                while chunk := await video.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > MAX_VIDEO_BYTES:
+                        raise HTTPException(status_code=413, detail="Video 20 MB dan katta bo‘lmasligi kerak.")
+                    temp.write(chunk)
+            if total == 0:
+                raise HTTPException(status_code=400, detail="Video fayli bo‘sh.")
+
+            analysis = await asyncio.to_thread(
+                analyze_video,
+                temp_path,
+                allowed_types[suffix],
+                language,
+                settings.gemini_api_key,
+                settings.gemini_model,
+                settings.gemini_fallback_model,
+            )
+            results = await asyncio.to_thread(
+                generate_video_platform_content,
+                analysis,
+                selected_platforms,
+                language,
+                settings.gemini_api_key,
+                settings.gemini_model,
+            )
+            # One completed generator run consumes exactly one existing AI quota unit.
+            await record_ai_use(telegram_id, use_bonus)
+            try:
+                await database.save_ai_analysis(
+                    telegram_id,
+                    "video_analysis",
+                    "multi_platform",
+                    language,
+                    json.dumps({"analysis": analysis, "results": results}, ensure_ascii=False),
+                )
+            except Exception:
+                logger.exception("Could not save AI Content Generator history")
+            return {"analysis": analysis, "results": results}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("AI Content Generator failed")
+            raise HTTPException(status_code=502, detail="Videodan kontent yaratishda xatolik yuz berdi. Qayta urinib ko‘ring.") from exc
+        finally:
+            await video.close()
+            if temp_path:
+                try:
+                    os.unlink(temp_path)
+                except FileNotFoundError:
+                    pass
 
     @app.post("/api/advisor/start")
     async def advisor_start(authorization: str | None = Header(default=None)):
